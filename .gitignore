@@ -1,0 +1,10 @@
+.codegraph/
+node_modules/
+*.zip
+*.pem
+*.key
+*.crx
+.env
+.env.*
+.DS_Store
+Thumbs.db
