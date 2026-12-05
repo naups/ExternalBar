@@ -245,13 +245,14 @@ async function getHistoryForQuery(parsedQuery) {
     recentHistoryCache = { items: recent, fetchedAt: now };
   }
 
-  if (!parsedQuery || parsedQuery.length < 2) {
+  const ftsQuery = parsedQuery ? parsedQuery.replace(/^https?:\/\/(www\.)?/i, "") : "";
+  if (!ftsQuery || ftsQuery.length < 2) {
     return recentHistoryCache.items;
   }
 
   // Query Chrome's native SQLite FTS index for deeper matches (e.g. older titles)
   const targeted = await chrome.history.search({
-    text: parsedQuery,
+    text: ftsQuery,
     maxResults: 300,
     startTime: 0,
   });

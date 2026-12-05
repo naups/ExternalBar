@@ -88,6 +88,8 @@
     let disposition = defaultDisposition;
     let items = [];
     let renderedQuery = null;
+    let typedQuery = "";
+    let previewedUrl = null;
     let selectInitialActive = false;
     let initialUrlSnapshot = "";
     let selectedIndex = -1;
@@ -392,7 +394,7 @@
         li.addEventListener("click", (e) => {
           e.preventDefault();
           selectedIndex = idx;
-          executeSelection(e.altKey || e.ctrlKey || e.metaKey);
+          executeSelection(e.altKey || e.ctrlKey || e.metaKey, { forceItemIndex: idx });
         });
 
         listEl.appendChild(li);
@@ -408,6 +410,21 @@
         if (active) {
           children[i].scrollIntoView({ block: "nearest" });
         }
+      }
+    }
+
+    function previewSelectionInInput() {
+      const item = selectedIndex >= 0 ? items[selectedIndex] : null;
+      if (item?.url) {
+        previewedUrl = item.url;
+        input.value = item.url;
+        const end = item.url.length;
+        input.setSelectionRange(end, end);
+      } else {
+        previewedUrl = null;
+        input.value = typedQuery;
+        const end = typedQuery.length;
+        input.setSelectionRange(end, end);
       }
     }
 
@@ -442,7 +459,7 @@
       }
     }
 
-    async function executeSelection(invertDisposition = false) {
+    async function executeSelection(invertDisposition = false, { forceItemIndex = null } = {}) {
       clearTimeout(debounceTimer);
       ++requestCounter;
 
@@ -454,18 +471,10 @@
           : "CURRENT_TAB"
         : disposition;
 
-      const isFresh = renderedQuery === currentRaw;
       let payload = null;
 
-      if (selectInitialActive && currentRaw === initialUrlSnapshot && selectedIndex === -1) {
-        if (!rawVal) return;
-        payload = {
-          type: "EXECUTE_RAW_INPUT",
-          rawInput: rawVal,
-          disposition: effectiveDisposition,
-        };
-      } else if (isFresh && selectedIndex >= 0 && items[selectedIndex]) {
-        const chosen = items[selectedIndex];
+      if (forceItemIndex !== null && items[forceItemIndex]) {
+        const chosen = items[forceItemIndex];
         payload = {
           type: "EXECUTE_ITEM",
           item: chosen,
@@ -474,15 +483,40 @@
           closeCallerTab: isStandaloneNewTab && chosen.isTab && !invertDisposition,
         };
       } else {
-        if (!rawVal) return;
-        payload = {
-          type: "RESOLVE_AND_EXECUTE",
-          rawQuery: currentRaw,
-          disposition: effectiveDisposition,
-          isStandaloneNewTab,
-          forceDuplicateTab: invertDisposition,
-          closeCallerTab: isStandaloneNewTab && !invertDisposition,
-        };
+        const isPreviewMatch =
+          previewedUrl !== null &&
+          currentRaw === previewedUrl &&
+          selectedIndex >= 0 &&
+          items[selectedIndex]?.url === previewedUrl;
+        const isFresh = renderedQuery === currentRaw || isPreviewMatch;
+
+        if (selectInitialActive && currentRaw === initialUrlSnapshot && selectedIndex === -1) {
+          if (!rawVal) return;
+          payload = {
+            type: "EXECUTE_RAW_INPUT",
+            rawInput: rawVal,
+            disposition: effectiveDisposition,
+          };
+        } else if (isFresh && selectedIndex >= 0 && items[selectedIndex]) {
+          const chosen = items[selectedIndex];
+          payload = {
+            type: "EXECUTE_ITEM",
+            item: chosen,
+            disposition: effectiveDisposition,
+            forceDuplicateTab: invertDisposition && chosen.isTab,
+            closeCallerTab: isStandaloneNewTab && chosen.isTab && !invertDisposition,
+          };
+        } else {
+          if (!rawVal) return;
+          payload = {
+            type: "RESOLVE_AND_EXECUTE",
+            rawQuery: currentRaw,
+            disposition: effectiveDisposition,
+            isStandaloneNewTab,
+            forceDuplicateTab: invertDisposition,
+            closeCallerTab: isStandaloneNewTab && !invertDisposition,
+          };
+        }
       }
 
       onClose({ navigating: true });
@@ -498,6 +532,10 @@
         url: chosen.url,
       });
       if (res?.ok) {
+        if (previewedUrl !== null) {
+          input.value = typedQuery;
+          previewedUrl = null;
+        }
         showToast("Dihapus dari history");
         await refreshQuery(true);
       }
@@ -505,6 +543,8 @@
 
     input.addEventListener("input", () => {
       selectInitialActive = false;
+      previewedUrl = null;
+      typedQuery = input.value;
       clearTimeout(debounceTimer);
       if (!input.value.trim()) {
         void refreshQuery(false);
@@ -538,6 +578,7 @@
             selectInitialActive = false;
             selectedIndex = (selectedIndex + 1) % items.length;
             updateSelectionOnly();
+            previewSelectionInInput();
           }
           return;
         }
@@ -549,6 +590,7 @@
             selectedIndex =
               selectedIndex <= 0 ? items.length - 1 : (selectedIndex - 1) % items.length;
             updateSelectionOnly();
+            previewSelectionInInput();
           }
           return;
         }
@@ -584,6 +626,8 @@
 
       items = [];
       renderedQuery = null;
+      typedQuery = initialValue;
+      previewedUrl = null;
       selectedIndex = -1;
       listEl.textContent = "";
       emptyEl.hidden = true;
@@ -615,6 +659,7 @@
     function hide() {
       clearTimeout(debounceTimer);
       ++requestCounter;
+      previewedUrl = null;
       backdrop.hidden = true;
     }
 

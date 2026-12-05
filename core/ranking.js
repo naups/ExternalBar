@@ -117,7 +117,7 @@ export function parseQuery(rawInput = "") {
 export function isLikelyUrl(input = "") {
   const s = String(input).trim();
   if (!s || /\s/.test(s)) return false;
-  if (/^(https?|file|chrome|brave|edge|about):\/\//i.test(s) || /^about:[a-z]/i.test(s)) {
+  if (/^(https?|file|chrome|brave|edge|about):\/\/\S+/i.test(s) || /^about:[a-z]/i.test(s)) {
     return true;
   }
   if (/^localhost(:\d{1,5})?(\/.*)?$/i.test(s)) return true;
@@ -192,10 +192,18 @@ function escapeRegExp(s) {
 }
 
 function buildTokenMatchers(tokens) {
-  return tokens.map((token) => ({
-    token,
-    boundaryRe: new RegExp(`(^|[^a-z0-9])${escapeRegExp(token)}`, "i"),
-  }));
+  return tokens.map((token) => {
+    const stripped = token.replace(/^https?:\/\/(www\.)?/i, "");
+    const hasStripped = Boolean(stripped && stripped !== token);
+    return {
+      token,
+      stripped: hasStripped ? stripped : "",
+      boundaryRe: new RegExp(`(^|[^a-z0-9])${escapeRegExp(token)}`, "i"),
+      strippedBoundaryRe: hasStripped
+        ? new RegExp(`(^|[^a-z0-9])${escapeRegExp(stripped)}`, "i")
+        : null,
+    };
+  });
 }
 
 export function scoreTokenMatch(candidate, tokens, fullQueryLower, tokenMatchers = null) {
@@ -207,24 +215,29 @@ export function scoreTokenMatch(candidate, tokens, fullQueryLower, tokenMatchers
   const titleLower = (candidate.title || "").toLowerCase();
   const bookmarkTitleLower = (candidate.bookmarkTitle || "").toLowerCase();
   const displayUrlLower = (candidate.displayUrl || "").toLowerCase();
+  const fullUrlLower = (candidate.url || "").toLowerCase();
   const hostLower = (candidate.host || "").toLowerCase();
   const hostLabels = hostLower.split(".");
 
   let score = 0;
   let allMatchedInTitleOrHost = true;
 
-  for (const { token, boundaryRe } of matchers) {
+  for (const { token, stripped, boundaryRe, strippedBoundaryRe } of matchers) {
+    const urlToken = stripped || token;
     const inTitle = titleLower.includes(token);
     const inBmTitle = bookmarkTitleLower.includes(token);
-    const inHost = hostLower.includes(token);
-    const inUrl = displayUrlLower.includes(token);
+    const inHost = hostLower.includes(urlToken);
+    const inUrl =
+      displayUrlLower.includes(token) ||
+      fullUrlLower.includes(token) ||
+      (Boolean(stripped) && displayUrlLower.includes(stripped));
 
     if (!inTitle && !inBmTitle && !inUrl) {
       return null;
     }
 
     let tokenScore = 0;
-    if (hostLabels.some((lbl) => lbl.startsWith(token))) {
+    if (hostLabels.some((lbl) => lbl.startsWith(urlToken))) {
       tokenScore = Math.max(tokenScore, 2.2);
     } else if (inHost) {
       tokenScore = Math.max(tokenScore, 1.3);
@@ -245,7 +258,8 @@ export function scoreTokenMatch(candidate, tokens, fullQueryLower, tokenMatchers
     if (tokenScore === 0 && inUrl) {
       allMatchedInTitleOrHost = false;
       // Path/UUID substring match gets much smaller weight so real title matches win
-      tokenScore = boundaryRe.test(displayUrlLower) ? 0.65 : 0.3;
+      const urlRe = stripped && displayUrlLower.includes(stripped) ? strippedBoundaryRe : boundaryRe;
+      tokenScore = urlRe.test(displayUrlLower) || boundaryRe.test(fullUrlLower) ? 0.65 : 0.3;
     }
 
     score += tokenScore;
@@ -520,7 +534,16 @@ export function highlightMatches(text = "", tokens = []) {
     return [{ text: str, match: false }];
   }
 
-  const unique = Array.from(new Set(tokens.filter(Boolean))).sort(
+  const expanded = [];
+  for (const t of tokens) {
+    if (!t) continue;
+    expanded.push(t);
+    const stripped = t.replace(/^https?:\/\/(www\.)?/i, "");
+    if (stripped && stripped !== t) {
+      expanded.push(stripped);
+    }
+  }
+  const unique = Array.from(new Set(expanded)).sort(
     (a, b) => b.length - a.length
   );
   if (!unique.length) return [{ text: str, match: false }];

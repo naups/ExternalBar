@@ -264,7 +264,42 @@ const history = [
   );
 }
 
-// 11. Manifest V3 integrity & privacy sanitization check (no dev keys or personal prompt data)
+// 11. URL preview editing regressions (full URL with protocol backspaced at end)
+{
+  const edited = rankCandidates({
+    rawQuery: "https://reader.example.dev/chapter/f99a",
+    bookmarks,
+    tabs,
+    history,
+    now: NOW,
+  });
+  assert.equal(edited.items[0].type, "url");
+  assert.equal(edited.items[0].url, "https://reader.example.dev/chapter/f99a");
+  assert.ok(
+    edited.items.some((i) => i.title.includes("Solaris Guide Chapter 61")),
+    "Backspacing previewed full URL should keep matching history below Open URL"
+  );
+
+  const editedWww = rankCandidates({
+    rawQuery: "https://www.youtube.com/wat",
+    bookmarks,
+    tabs,
+    history,
+    now: NOW,
+  });
+  assert.equal(editedWww.items[0].type, "url");
+  assert.equal(isLikelyUrl("https://"), false, "Bare protocol alone must not be treated as URL");
+
+  const segs = highlightMatches("reader.example.dev/chapter/f99a6ac0", [
+    "https://reader.example.dev/chapter/f99a",
+  ]);
+  assert.ok(
+    segs.some((s) => s.match && s.text === "reader.example.dev/chapter/f99a"),
+    "highlightMatches should highlight protocol-stripped prefix on displayUrl"
+  );
+}
+
+// 12. Manifest V3 integrity & privacy sanitization check (no dev keys or personal prompt data)
 {
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
   assert.equal(manifest.manifest_version, 3);
