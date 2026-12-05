@@ -323,7 +323,8 @@
   flex-shrink: 0;
 }
 
-.eb-switch-badge {
+.eb-switch-badge,
+.eb-pill-badge {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -335,9 +336,18 @@
   color: var(--eb-badge-fg);
 }
 
-.eb-item.is-selected .eb-switch-badge {
+.eb-item.is-selected .eb-switch-badge,
+.eb-item.is-selected .eb-pill-badge {
   background: rgba(0, 0, 0, 0.16);
   color: var(--eb-selected-fg);
+}
+
+.eb-color-swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  flex-shrink: 0;
 }
 
 .eb-del-hint {
@@ -369,6 +379,8 @@
   flex-direction: column;
   gap: 9px;
   font-size: 12.5px;
+  max-height: 290px;
+  overflow-y: auto;
 }
 
 .eb-settings[hidden] {
@@ -385,6 +397,83 @@
 .eb-setting-row label {
   cursor: pointer;
   color: var(--eb-fg);
+}
+
+.eb-bang-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--eb-border);
+  background: var(--eb-bg);
+}
+
+.eb-bang-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--eb-fg);
+}
+
+.eb-bang-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.eb-bang-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--eb-bg-subtle);
+  border: 1px solid var(--eb-border);
+  color: var(--eb-fg);
+}
+
+.eb-bang-del {
+  border: none;
+  background: transparent;
+  color: var(--eb-muted);
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.eb-bang-del:hover {
+  color: var(--eb-fg);
+}
+
+.eb-bang-form {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.eb-bang-input {
+  border: 1px solid var(--eb-border);
+  background: var(--eb-bg-subtle);
+  color: var(--eb-fg);
+  border-radius: 6px;
+  padding: 4px 7px;
+  font-size: 11.5px;
+  outline: none;
+}
+
+.eb-bang-input.is-trig {
+  width: 66px;
+}
+
+.eb-bang-input.is-name {
+  width: 96px;
+}
+
+.eb-bang-input.is-tpl {
+  flex: 1;
+  min-width: 170px;
 }
 
 .eb-shortcut-note {

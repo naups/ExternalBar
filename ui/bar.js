@@ -7,7 +7,31 @@
     tabs: "⇥ Open Tabs",
     history: "◷ History",
     search: "? Web Search",
+    commands: "> Actions",
+    bangs: "! Bangs",
   };
+
+  async function copyToClipboard(text) {
+    const val = String(text ?? "");
+    try {
+      await navigator.clipboard.writeText(val);
+      return true;
+    } catch {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = val;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand("copy");
+        ta.remove();
+        return ok;
+      } catch {
+        return false;
+      }
+    }
+  }
 
   function getFaviconUrl(pageUrl) {
     try {
@@ -53,6 +77,20 @@
       addPath(
         "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
       );
+    } else if (kind === "calc") {
+      addPath("M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z");
+      addPath("M8 8h8M8 13h2M12 13h2M16 13h0M8 17h2M12 17h2M16 17h0");
+    } else if (kind === "bolt") {
+      addPath("M13 2 4 14h7l-1 8 10-12h-7l0-8z");
+    } else if (kind === "clock") {
+      const c = document.createElementNS(ns, "circle");
+      c.setAttribute("cx", "12");
+      c.setAttribute("cy", "12");
+      c.setAttribute("r", "9");
+      svg.appendChild(c);
+      addPath("M12 7v5l3 2");
+    } else if (kind === "bang") {
+      addPath("M12 5v9M12 18.5v.5");
     } else {
       const c = document.createElementNS(ns, "circle");
       c.setAttribute("cx", "12");
@@ -99,6 +137,8 @@
     let settings = {
       interceptCtrlT: true,
       backdropBlur: true,
+      currencyRates: true,
+      customBangs: [],
     };
 
     const backdrop = document.createElement("div");
@@ -174,6 +214,45 @@
     blurCheck.style.marginRight = "8px";
     blurRow.appendChild(blurLabel);
 
+    const fxRow = document.createElement("div");
+    fxRow.className = "eb-setting-row";
+    const fxLabel = document.createElement("label");
+    fxLabel.textContent = "Konversi kurs mata uang otomatis (cache 6 jam)";
+    const fxCheck = document.createElement("input");
+    fxCheck.type = "checkbox";
+    fxLabel.prepend(fxCheck);
+    fxCheck.style.marginRight = "8px";
+    fxRow.appendChild(fxLabel);
+
+    const bangSection = document.createElement("div");
+    bangSection.className = "eb-bang-section";
+    const bangTitle = document.createElement("div");
+    bangTitle.className = "eb-bang-title";
+    bangTitle.textContent = "Custom Search Bangs (!alias kata)";
+    const bangListEl = document.createElement("div");
+    bangListEl.className = "eb-bang-list";
+
+    const bangForm = document.createElement("div");
+    bangForm.className = "eb-bang-form";
+    const bangTrigInput = document.createElement("input");
+    bangTrigInput.type = "text";
+    bangTrigInput.className = "eb-bang-input is-trig";
+    bangTrigInput.placeholder = "yt / docs";
+    const bangNameInput = document.createElement("input");
+    bangNameInput.type = "text";
+    bangNameInput.className = "eb-bang-input is-name";
+    bangNameInput.placeholder = "Nama";
+    const bangTplInput = document.createElement("input");
+    bangTplInput.type = "text";
+    bangTplInput.className = "eb-bang-input is-tpl";
+    bangTplInput.placeholder = "https://site.com/search?q=%s";
+    const bangAddBtn = document.createElement("button");
+    bangAddBtn.type = "button";
+    bangAddBtn.className = "eb-mini-btn";
+    bangAddBtn.textContent = "Tambah";
+    bangForm.append(bangTrigInput, bangNameInput, bangTplInput, bangAddBtn);
+    bangSection.append(bangTitle, bangListEl, bangForm);
+
     const shortcutNote = document.createElement("div");
     shortcutNote.className = "eb-shortcut-note";
     shortcutNote.textContent =
@@ -206,7 +285,7 @@
     );
     shortcutNote.appendChild(shortcutActions);
 
-    settingsEl.append(ctrlTRow, blurRow, shortcutNote);
+    settingsEl.append(ctrlTRow, blurRow, fxRow, bangSection, shortcutNote);
 
     const footer = document.createElement("div");
     footer.className = "eb-footer";
@@ -214,9 +293,9 @@
     hints.className = "eb-shortcuts-hint";
     hints.innerHTML =
       '<span><kbd class="eb-kbd">↑↓</kbd> Pilih</span>' +
-      '<span><kbd class="eb-kbd">Enter</kbd> Buka</span>' +
-      '<span><kbd class="eb-kbd">Alt+Enter</kbd> Balik Tab</span>' +
-      '<span><kbd class="eb-kbd">Shift+Del</kbd> Hapus History</span>' +
+      '<span><kbd class="eb-kbd">Enter</kbd> Buka/Salin</span>' +
+      '<span><kbd class="eb-kbd">&gt;</kbd> Actions</span>' +
+      '<span><kbd class="eb-kbd">!</kbd> Bangs</span>' +
       '<span><kbd class="eb-kbd">*</kbd> <kbd class="eb-kbd">%</kbd> <kbd class="eb-kbd">^</kbd> <kbd class="eb-kbd">?</kbd> Filter</span>';
     const toastEl = document.createElement("span");
     toastEl.className = "eb-toast";
@@ -234,9 +313,42 @@
       }, 2200);
     }
 
+    function renderCustomBangs() {
+      bangListEl.textContent = "";
+      const list = Array.isArray(settings.customBangs) ? settings.customBangs : [];
+      if (!list.length) {
+        const emptyNote = document.createElement("span");
+        emptyNote.style.fontSize = "11px";
+        emptyNote.style.color = "var(--eb-muted)";
+        emptyNote.textContent = "Bawaan aktif: !yt, !gh, !w, !wid, !rd, !g, !mdn, !npm, !maps, !tr";
+        bangListEl.appendChild(emptyNote);
+        return;
+      }
+      list.forEach((b, idx) => {
+        const chip = document.createElement("span");
+        chip.className = "eb-bang-chip";
+        chip.textContent = `!${b.trigger} (${b.name})`;
+        const del = document.createElement("button");
+        del.type = "button";
+        del.className = "eb-bang-del";
+        del.textContent = "×";
+        del.title = "Hapus Bang";
+        del.addEventListener("click", () => {
+          settings.customBangs = settings.customBangs.filter((_, i) => i !== idx);
+          renderCustomBangs();
+          chrome.runtime.sendMessage({ type: "SAVE_SETTINGS", settings });
+          showToast("Bang dihapus");
+        });
+        chip.appendChild(del);
+        bangListEl.appendChild(chip);
+      });
+    }
+
     function applySettingsUI() {
       ctrlTCheck.checked = Boolean(settings.interceptCtrlT);
       blurCheck.checked = Boolean(settings.backdropBlur);
+      fxCheck.checked = settings.currencyRates !== false;
+      renderCustomBangs();
       if (!isStandaloneNewTab) {
         backdrop.classList.toggle("is-blurred", Boolean(settings.backdropBlur));
         backdrop.classList.toggle("is-clear", !settings.backdropBlur);
@@ -271,6 +383,34 @@
       applySettingsUI();
       chrome.runtime.sendMessage({ type: "SAVE_SETTINGS", settings });
       showToast("Pengaturan tersimpan");
+    });
+
+    fxCheck.addEventListener("change", () => {
+      settings.currencyRates = fxCheck.checked;
+      chrome.runtime.sendMessage({ type: "SAVE_SETTINGS", settings });
+      showToast("Pengaturan tersimpan");
+    });
+
+    bangAddBtn.addEventListener("click", () => {
+      const trig = bangTrigInput.value.replace(/^!/, "").trim().toLowerCase();
+      const tpl = bangTplInput.value.trim();
+      const name = bangNameInput.value.trim() || trig.toUpperCase();
+      if (!trig || !tpl) {
+        showToast("Isi alias dan URL %s");
+        return;
+      }
+      const next = Array.isArray(settings.customBangs) ? [...settings.customBangs] : [];
+      const existingIdx = next.findIndex((b) => b.trigger === trig);
+      const entry = { trigger: trig, name, urlTemplate: tpl.includes("%s") ? tpl : `${tpl}%s` };
+      if (existingIdx >= 0) next[existingIdx] = entry;
+      else next.push(entry);
+      settings.customBangs = next;
+      bangTrigInput.value = "";
+      bangNameInput.value = "";
+      bangTplInput.value = "";
+      renderCustomBangs();
+      chrome.runtime.sendMessage({ type: "SAVE_SETTINGS", settings });
+      showToast(`Bang !${trig} disimpan`);
     });
 
     gearBtn.addEventListener("click", () => {
@@ -310,8 +450,19 @@
         const iconWrap = document.createElement("div");
         iconWrap.className = "eb-icon-wrap";
 
-        if (item.type === "search") {
+        if (item.swatchColor) {
+          const swatch = document.createElement("span");
+          swatch.className = "eb-color-swatch";
+          swatch.style.background = item.swatchColor;
+          iconWrap.appendChild(swatch);
+        } else if (item.type === "search") {
           iconWrap.appendChild(createSvgIcon("search"));
+        } else if (item.type === "tool") {
+          iconWrap.appendChild(createSvgIcon(item.toolKind === "time" ? "clock" : "calc"));
+        } else if (item.type === "action" || item.type === "command-hint") {
+          iconWrap.appendChild(createSvgIcon("bolt"));
+        } else if (item.type === "bang" || item.type === "bang-hint") {
+          iconWrap.appendChild(createSvgIcon("bang"));
         } else if (item.url) {
           const img = document.createElement("img");
           img.className = "eb-favicon";
@@ -374,6 +525,16 @@
           sw.className = "eb-switch-badge";
           sw.textContent = "Switch to Tab →";
           rightMeta.appendChild(sw);
+        } else if (item.isClosedTab) {
+          const ct = document.createElement("span");
+          ct.className = "eb-pill-badge";
+          ct.textContent = "Closed Tab ↺";
+          rightMeta.appendChild(ct);
+        } else if (item.badge) {
+          const badge = document.createElement("span");
+          badge.className = "eb-pill-badge";
+          badge.textContent = item.badge;
+          rightMeta.appendChild(badge);
         } else if (item.url && item.visitCount > 0 && !item.isBookmark) {
           const delHint = document.createElement("span");
           delHint.className = "eb-del-hint";
@@ -415,7 +576,12 @@
 
     function previewSelectionInInput() {
       const item = selectedIndex >= 0 ? items[selectedIndex] : null;
-      if (item?.url) {
+      if (
+        item?.url &&
+        item.type !== "bang" &&
+        item.type !== "action" &&
+        item.type !== "tool"
+      ) {
         previewedUrl = item.url;
         input.value = item.url;
         const end = item.url.length;
@@ -459,6 +625,88 @@
       }
     }
 
+    async function handleClientItem(chosen, effectiveDisposition) {
+      if (chosen.clientAction === "EYEDROPPER") {
+        if (typeof window.EyeDropper !== "function") {
+          showToast("Eyedropper hanya tersedia di HTTPS / New Tab");
+          return true;
+        }
+        const wasStandalone = isStandaloneNewTab;
+        if (!wasStandalone) backdrop.hidden = true;
+        try {
+          const picker = new window.EyeDropper();
+          const { sRGBHex } = await picker.open();
+          await copyToClipboard(sRGBHex);
+          backdrop.hidden = false;
+          input.value = sRGBHex;
+          typedQuery = sRGBHex;
+          previewedUrl = null;
+          selectInitialActive = false;
+          input.focus({ preventScroll: true });
+          input.setSelectionRange(sRGBHex.length, sRGBHex.length);
+          showToast(`Tersalin: ${sRGBHex}`);
+          void refreshQuery(false);
+        } catch (err) {
+          backdrop.hidden = false;
+          input.focus({ preventScroll: true });
+          if (err?.name !== "AbortError") {
+            showToast("Gagal membuka Eyedropper di halaman ini");
+          }
+        }
+        return true;
+      }
+
+      if (chosen.type === "bang-hint" || chosen.type === "command-hint") {
+        input.value = chosen.fillText;
+        typedQuery = chosen.fillText;
+        previewedUrl = null;
+        selectInitialActive = false;
+        input.focus({ preventScroll: true });
+        input.setSelectionRange(chosen.fillText.length, chosen.fillText.length);
+        void refreshQuery(false);
+        return true;
+      }
+
+      if (chosen.type === "tool") {
+        const val = String(chosen.copyValue ?? "");
+        await copyToClipboard(val);
+        if (chosen.keepOpenAndReplace) {
+          input.value = val;
+          typedQuery = val;
+          previewedUrl = null;
+          selectInitialActive = false;
+          input.focus({ preventScroll: true });
+          input.setSelectionRange(val.length, val.length);
+          showToast(`Tersalin: ${val}`);
+          void refreshQuery(false);
+          return true;
+        }
+        const shortVal = val.length > 24 ? `${val.slice(0, 23)}…` : val;
+        showToast(`Tersalin: ${shortVal}`);
+        if (!isStandaloneNewTab) {
+          setTimeout(() => onClose({ navigating: false }), 420);
+        }
+        return true;
+      }
+
+      if (chosen.type === "action") {
+        const res = await chrome.runtime.sendMessage({
+          type: "EXECUTE_ACTION",
+          actionId: chosen.actionId,
+          targetUrl: chosen.targetUrl,
+          disposition: effectiveDisposition,
+        });
+        if (res?.toast && !res?.ok) {
+          showToast(res.toast);
+          return true;
+        }
+        onClose({ navigating: true });
+        return true;
+      }
+
+      return false;
+    }
+
     async function executeSelection(invertDisposition = false, { forceItemIndex = null } = {}) {
       clearTimeout(debounceTimer);
       ++requestCounter;
@@ -471,61 +719,78 @@
           : "CURRENT_TAB"
         : disposition;
 
-      let payload = null;
+      const isPreviewMatch =
+        previewedUrl !== null &&
+        currentRaw === previewedUrl &&
+        selectedIndex >= 0 &&
+        items[selectedIndex]?.url === previewedUrl;
+      const isFresh = renderedQuery === currentRaw || isPreviewMatch;
 
+      let chosen = null;
       if (forceItemIndex !== null && items[forceItemIndex]) {
-        const chosen = items[forceItemIndex];
-        payload = {
+        chosen = items[forceItemIndex];
+      } else if (
+        !(selectInitialActive && currentRaw === initialUrlSnapshot && selectedIndex === -1) &&
+        isFresh &&
+        selectedIndex >= 0 &&
+        items[selectedIndex]
+      ) {
+        chosen = items[selectedIndex];
+      }
+
+      if (chosen) {
+        const handled = await handleClientItem(chosen, effectiveDisposition);
+        if (handled) return;
+
+        onClose({ navigating: true });
+        await chrome.runtime.sendMessage({
           type: "EXECUTE_ITEM",
           item: chosen,
           disposition: effectiveDisposition,
           forceDuplicateTab: invertDisposition && chosen.isTab,
-          closeCallerTab: isStandaloneNewTab && chosen.isTab && !invertDisposition,
-        };
-      } else {
-        const isPreviewMatch =
-          previewedUrl !== null &&
-          currentRaw === previewedUrl &&
-          selectedIndex >= 0 &&
-          items[selectedIndex]?.url === previewedUrl;
-        const isFresh = renderedQuery === currentRaw || isPreviewMatch;
-
-        if (selectInitialActive && currentRaw === initialUrlSnapshot && selectedIndex === -1) {
-          if (!rawVal) return;
-          payload = {
-            type: "EXECUTE_RAW_INPUT",
-            rawInput: rawVal,
-            disposition: effectiveDisposition,
-          };
-        } else if (isFresh && selectedIndex >= 0 && items[selectedIndex]) {
-          const chosen = items[selectedIndex];
-          payload = {
-            type: "EXECUTE_ITEM",
-            item: chosen,
-            disposition: effectiveDisposition,
-            forceDuplicateTab: invertDisposition && chosen.isTab,
-            closeCallerTab: isStandaloneNewTab && chosen.isTab && !invertDisposition,
-          };
-        } else {
-          if (!rawVal) return;
-          payload = {
-            type: "RESOLVE_AND_EXECUTE",
-            rawQuery: currentRaw,
-            disposition: effectiveDisposition,
-            isStandaloneNewTab,
-            forceDuplicateTab: invertDisposition,
-            closeCallerTab: isStandaloneNewTab && !invertDisposition,
-          };
-        }
+          closeCallerTab:
+            isStandaloneNewTab && (chosen.isTab || chosen.isClosedTab) && !invertDisposition,
+        });
+        return;
       }
 
+      if (!rawVal) return;
+
+      if (selectInitialActive && currentRaw === initialUrlSnapshot && selectedIndex === -1) {
+        onClose({ navigating: true });
+        await chrome.runtime.sendMessage({
+          type: "EXECUTE_RAW_INPUT",
+          rawInput: rawVal,
+          disposition: effectiveDisposition,
+        });
+        return;
+      }
+
+      const res = await chrome.runtime.sendMessage({
+        type: "RESOLVE_AND_EXECUTE",
+        rawQuery: currentRaw,
+        disposition: effectiveDisposition,
+        isStandaloneNewTab,
+        forceDuplicateTab: invertDisposition,
+        closeCallerTab: isStandaloneNewTab && !invertDisposition,
+      });
+      if (res?.clientItem) {
+        await handleClientItem(res.clientItem, effectiveDisposition);
+        return;
+      }
       onClose({ navigating: true });
-      await chrome.runtime.sendMessage(payload);
     }
 
     async function deleteSelectedHistory() {
       const chosen = items[selectedIndex];
-      if (!chosen?.url || chosen.type === "search" || chosen.type === "url") return;
+      if (
+        !chosen?.url ||
+        ["search", "url", "tool", "action", "bang", "bang-hint", "command-hint", "closed-tab"].includes(
+          chosen.type
+        )
+      ) {
+        return;
+      }
 
       const res = await chrome.runtime.sendMessage({
         type: "DELETE_HISTORY_URL",

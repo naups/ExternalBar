@@ -299,18 +299,68 @@ const history = [
   );
 }
 
-// 12. Manifest V3 integrity & privacy sanitization check (no dev keys or personal prompt data)
+// 12. v1.2 regression: Recently Closed Tabs integration & deduplication against Open Tabs
+{
+  const closedTabs = [
+    {
+      sessionId: "sess-1",
+      title: "Closed Research Article",
+      url: "https://docs.example.dev/research",
+      lastVisitTime: NOW - 10 * 60_000,
+    },
+    {
+      // Already open in tabs[0], must stay as open tab and not duplicate as closed-tab
+      sessionId: "sess-dup",
+      title: "(2) YouTube",
+      url: "https://www.youtube.com/",
+      lastVisitTime: NOW - 5 * 60_000,
+    },
+  ];
+  const res = rankCandidates({
+    rawQuery: "research",
+    bookmarks,
+    tabs,
+    closedTabs,
+    history,
+    now: NOW,
+  });
+  const closedMatch = res.items.find((i) => i.url === "https://docs.example.dev/research");
+  assert.ok(closedMatch, "Closed tab should be searchable by title");
+  assert.equal(closedMatch.isClosedTab, true);
+  assert.equal(closedMatch.type, "closed-tab");
+  assert.equal(closedMatch.sessionId, "sess-1");
+
+  const ytRes = rankCandidates({
+    rawQuery: "youtube",
+    bookmarks,
+    tabs,
+    closedTabs,
+    history,
+    now: NOW,
+  });
+  assert.equal(ytRes.items[0].isTab, true);
+  assert.equal(ytRes.items[0].isClosedTab, false, "Open tab should not be downgraded to closed-tab");
+}
+
+// 13. Manifest V3 integrity & privacy sanitization check (no dev keys or personal prompt data)
 {
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
   assert.equal(manifest.manifest_version, 3);
   assert.equal(manifest.name, "ExternalBar");
-  assert.equal(manifest.version, "1.1");
-  assert.equal(manifest.version_name, "1.1");
+  assert.equal(manifest.version, "1.2");
+  assert.equal(manifest.version_name, "1.2");
   assert.equal("key" in manifest, false, "manifest.json must not contain an extension dev key");
+  assert.ok(manifest.permissions.includes("sessions"), "v1.2 requires sessions permission");
+  assert.equal(
+    manifest.permissions.includes("management"),
+    false,
+    "v1.2 must not include management permission"
+  );
 
   const requiredFiles = [
     manifest.background.service_worker,
     manifest.chrome_url_overrides.newtab,
+    "core/tools.js",
     "pages/newtab.html",
     "pages/newtab.js",
     "pages/redirect.js",
@@ -328,6 +378,7 @@ const history = [
     "manifest.json",
     "background.js",
     "core/ranking.js",
+    "core/tools.js",
     "ui/bar.js",
     "ui/bar.css",
     "content/overlay.js",
@@ -335,6 +386,7 @@ const history = [
     "pages/redirect.js",
     "README.md",
     "tests/ranking.test.mjs",
+    "tests/tools.test.mjs",
   ];
   const forbiddenTerms = [
     ["shini", "gami"].join(""),
@@ -354,4 +406,4 @@ const history = [
   }
 }
 
-console.log("ALL ExternalBar v1.1 tests & manifest checks PASSED!");
+console.log("ALL ExternalBar v1.2 tests & manifest checks PASSED!");

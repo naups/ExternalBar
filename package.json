@@ -1,9 +1,9 @@
 {
   "name": "externalbar",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node tests/ranking.test.mjs"
+    "test": "node tests/ranking.test.mjs && node tests/tools.test.mjs"
   }
 }

@@ -1,25 +1,40 @@
 // background.js
-// Manifest V3 Service Worker for ExternalBar v1.1.
+// Manifest V3 Service Worker for ExternalBar v1.2.
 
 import {
+  canonicalizeUrl,
   highlightMatches,
   isLikelyUrl,
   normalizeInputUrl,
   parseQuery,
   rankCandidates,
 } from "./core/ranking.js";
+import {
+  evaluateBang,
+  evaluateColor,
+  evaluateCommandPalette,
+  evaluateConversion,
+  evaluateInlineDevTool,
+  evaluateMath,
+  parseCurrencyQuery,
+} from "./core/tools.js";
 
 const DEFAULT_SETTINGS = {
   interceptCtrlT: true,
   backdropBlur: true,
+  currencyRates: true,
+  customBangs: [],
 };
 
+const FX_TTL_MS = 6 * 60 * 60 * 1000;
 let settingsCache = { ...DEFAULT_SETTINGS };
 let settingsLoaded = false;
 
 let bookmarksCache = null;
 let recentHistoryCache = { items: [], fetchedAt: 0 };
 let openTabsCache = { items: null, fetchedAt: 0 };
+let closedTabsCache = { items: null, fetchedAt: 0 };
+let currencyCache = { rates: null, fetchedAt: 0 };
 const lastRealTabByWindow = new Map();
 
 async function getOpenTabs() {
@@ -34,6 +49,96 @@ async function getOpenTabs() {
 
 function invalidateOpenTabs() {
   openTabsCache.fetchedAt = 0;
+}
+
+if (chrome.sessions?.onChanged) {
+  chrome.sessions.onChanged.addListener(() => {
+    closedTabsCache.fetchedAt = 0;
+  });
+}
+
+async function getRecentlyClosedTabs() {
+  const now = Date.now();
+  if (closedTabsCache.items && now - closedTabsCache.fetchedAt < 1500) {
+    return closedTabsCache.items;
+  }
+  if (!chrome.sessions?.getRecentlyClosed) {
+    return [];
+  }
+  try {
+    const sessions = await chrome.sessions.getRecentlyClosed({ maxResults: 15 });
+    const out = [];
+    for (const s of sessions) {
+      const lastVisitTime = (Number(s.lastModified) || 0) * 1000;
+      if (s.tab?.url) {
+        out.push({
+          sessionId: s.tab.sessionId,
+          title: s.tab.title || "",
+          url: s.tab.url,
+          lastVisitTime,
+        });
+      } else if (s.window?.tabs?.length) {
+        for (const wt of s.window.tabs) {
+          if (wt?.url) {
+            out.push({
+              sessionId: wt.sessionId || s.window.sessionId,
+              title: wt.title || "",
+              url: wt.url,
+              lastVisitTime,
+            });
+          }
+        }
+      }
+    }
+    closedTabsCache = { items: out, fetchedAt: now };
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+async function getCurrencyRates(allowFetch = true) {
+  const settings = await ensureSettings();
+  if (!settings.currencyRates) return null;
+
+  const now = Date.now();
+  if (currencyCache.rates && now - currencyCache.fetchedAt < FX_TTL_MS) {
+    return currencyCache.rates;
+  }
+
+  try {
+    const stored = await chrome.storage.local.get("currencyCache");
+    if (stored?.currencyCache?.rates && now - stored.currencyCache.fetchedAt < FX_TTL_MS) {
+      currencyCache = stored.currencyCache;
+      return currencyCache.rates;
+    }
+    if (stored?.currencyCache?.rates && !currencyCache.rates) {
+      currencyCache = stored.currencyCache;
+    }
+  } catch {
+    // Ignore storage read failure
+  }
+
+  if (!allowFetch) return currencyCache.rates;
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4000);
+    const resp = await fetch("https://open.er-api.com/v6/latest/USD", {
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (!resp.ok) return currencyCache.rates;
+    const data = await resp.json();
+    if (data?.result === "success" && data?.rates) {
+      currencyCache = { rates: data.rates, fetchedAt: Date.now() };
+      chrome.storage.local.set({ currencyCache }).catch(() => {});
+      return currencyCache.rates;
+    }
+  } catch {
+    // Offline or timeout: fall back to stale cache if available
+  }
+  return currencyCache.rates;
 }
 
 async function ensureSettings() {
@@ -267,13 +372,53 @@ async function getHistoryForQuery(parsedQuery) {
   return Array.from(combined.values());
 }
 
-async function handleQueryPlaces(msg, sender) {
-  const rawQuery = msg.rawQuery || "";
+async function computeResultsForQuery(rawQuery, msg, sender, limit = 9) {
+  const trimmed = String(rawQuery || "").trim();
+  const settings = await ensureSettings();
+
+  if (trimmed.startsWith(">")) {
+    let activeTab = sender?.tab || null;
+    if (!activeTab?.id) {
+      const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      activeTab = tab || null;
+    }
+    const bookmarks = await getBookmarks();
+    const activeKey = activeTab?.url ? canonicalizeUrl(activeTab.url) : "";
+    const isBookmarked = activeKey
+      ? bookmarks.some((b) => canonicalizeUrl(b.url) === activeKey)
+      : false;
+    const cmdItems = evaluateCommandPalette(trimmed, { activeTab, isBookmarked }).slice(0, limit);
+    return { mode: "commands", items: cmdItems, tokens: [] };
+  }
+
+  if (trimmed.startsWith("!")) {
+    const bangItems = evaluateBang(trimmed, settings.customBangs).slice(0, limit);
+    return { mode: "bangs", items: bangItems, tokens: [] };
+  }
+
   const parsed = parseQuery(rawQuery);
 
-  const [bookmarks, openTabs, history] = await Promise.all([
+  let inlineTools = [];
+  if (parsed.mode === "all" && parsed.query) {
+    const mathItem = evaluateMath(parsed.query);
+    if (mathItem) inlineTools.push(mathItem);
+
+    const colorItems = evaluateColor(parsed.query);
+    if (colorItems.length) inlineTools.push(...colorItems);
+
+    const currencyReq = parseCurrencyQuery(parsed.query);
+    const rates = currencyReq && settings.currencyRates ? await getCurrencyRates(true) : null;
+    const convItem = evaluateConversion(parsed.query, rates);
+    if (convItem) inlineTools.push(convItem);
+
+    const devItem = evaluateInlineDevTool(parsed.query);
+    if (devItem) inlineTools.push(devItem);
+  }
+
+  const [bookmarks, openTabs, closedTabs, history] = await Promise.all([
     getBookmarks(),
     getOpenTabs(),
+    getRecentlyClosedTabs(),
     getHistoryForQuery(parsed.query),
   ]);
 
@@ -287,21 +432,40 @@ async function handleQueryPlaces(msg, sender) {
     rawQuery,
     bookmarks,
     tabs: openTabs,
+    closedTabs,
     history,
     excludeTabId,
-    limit: 9,
+    limit,
   });
+
+  const combined = inlineTools.length
+    ? [...inlineTools, ...items].slice(0, limit)
+    : items;
+
+  return { mode: parsed.mode, items: combined, tokens: parsed.tokens };
+}
+
+async function handleQueryPlaces(msg, sender) {
+  const { mode, items, tokens } = await computeResultsForQuery(
+    msg.rawQuery || "",
+    msg,
+    sender,
+    9
+  );
 
   const decorated = items.map((item) => ({
     ...item,
-    titleSegments: highlightMatches(item.title || "", parsed.tokens),
+    titleSegments:
+      item.type === "tool" || item.type === "action" || item.type === "bang" || item.type === "bang-hint" || item.type === "command-hint"
+        ? [{ text: item.title || "", match: false }]
+        : highlightMatches(item.title || "", tokens),
     urlSegments:
-      item.type === "search"
+      item.type === "search" || item.type === "tool" || item.type === "action" || item.type === "bang" || item.type === "bang-hint" || item.type === "command-hint"
         ? [{ text: item.displayUrl || "", match: false }]
-        : highlightMatches(item.displayUrl || "", parsed.tokens),
+        : highlightMatches(item.displayUrl || "", tokens),
   }));
 
-  return { mode: parsed.mode, items: decorated };
+  return { mode, items: decorated };
 }
 
 async function executeSearch(queryText, disposition, callerTabId) {
@@ -343,6 +507,19 @@ async function handleExecuteItem(msg, sender) {
     return { ok: true };
   }
 
+  if (item.isClosedTab && item.sessionId && !forceDuplicateTab) {
+    await chrome.sessions.restore(item.sessionId);
+    closedTabsCache.fetchedAt = 0;
+    if (closeCallerTab && callerTabId) {
+      try {
+        await chrome.tabs.remove(callerTabId);
+      } catch {
+        // Ignore if already closed
+      }
+    }
+    return { ok: true };
+  }
+
   if (item.type === "search") {
     await executeSearch(item.query, disposition, callerTabId);
     return { ok: true };
@@ -371,42 +548,119 @@ async function handleExecuteRawInput(msg, sender) {
 
 async function handleResolveAndExecute(msg, sender) {
   const rawQuery = String(msg.rawQuery || "");
-  const parsed = parseQuery(rawQuery);
-
-  const [bookmarks, openTabs, history] = await Promise.all([
-    getBookmarks(),
-    getOpenTabs(),
-    getHistoryForQuery(parsed.query),
-  ]);
-
-  const excludeTabId =
-    !msg.isStandaloneNewTab && msg.disposition === "CURRENT_TAB" && sender?.tab?.id
-      ? sender.tab.id
-      : null;
-
-  const { items } = rankCandidates({
-    rawQuery,
-    bookmarks,
-    tabs: openTabs,
-    history,
-    excludeTabId,
-    limit: 1,
-  });
+  const { items } = await computeResultsForQuery(rawQuery, msg, sender, 1);
 
   const topItem = items[0] || {
     type: "search",
-    query: parsed.query || rawQuery.trim(),
+    query: rawQuery.trim(),
   };
+
+  if (topItem.type === "tool" || topItem.clientAction || topItem.type === "bang-hint" || topItem.type === "command-hint") {
+    return { ok: true, clientItem: topItem };
+  }
+
+  if (topItem.type === "action") {
+    return await handleExecuteAction(
+      { actionId: topItem.actionId, targetUrl: topItem.targetUrl, disposition: msg.disposition },
+      sender
+    );
+  }
 
   return await handleExecuteItem(
     {
       item: topItem,
       disposition: msg.disposition,
       forceDuplicateTab: Boolean(msg.forceDuplicateTab && topItem.isTab),
-      closeCallerTab: Boolean(msg.closeCallerTab && topItem.isTab),
+      closeCallerTab: Boolean(msg.closeCallerTab && (topItem.isTab || topItem.isClosedTab)),
     },
     sender
   );
+}
+
+async function handleExecuteAction(msg, sender) {
+  let activeTab = sender?.tab || null;
+  if (!activeTab?.id) {
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    activeTab = tab || null;
+  }
+
+  const { actionId, targetUrl } = msg;
+
+  switch (actionId) {
+    case "TOGGLE_MUTE": {
+      if (!activeTab?.id) return { ok: false };
+      const muted = !activeTab.mutedInfo?.muted;
+      await chrome.tabs.update(activeTab.id, { muted });
+      return { ok: true, toast: muted ? "Tab dibisukan" : "Suara tab dinyalakan" };
+    }
+    case "TOGGLE_PIN": {
+      if (!activeTab?.id) return { ok: false };
+      const pinned = !activeTab.pinned;
+      await chrome.tabs.update(activeTab.id, { pinned });
+      return { ok: true, toast: pinned ? "Tab disematkan" : "Sematan tab dilepas" };
+    }
+    case "DUPLICATE_TAB": {
+      if (!activeTab?.id) return { ok: false };
+      await chrome.tabs.duplicate(activeTab.id);
+      return { ok: true };
+    }
+    case "REOPEN_TAB": {
+      if (!chrome.sessions?.restore) return { ok: false };
+      await chrome.sessions.restore();
+      closedTabsCache.fetchedAt = 0;
+      return { ok: true };
+    }
+    case "TOGGLE_BOOKMARK": {
+      if (!activeTab?.url) return { ok: false };
+      const existing = await chrome.bookmarks.search({ url: activeTab.url });
+      if (existing.length) {
+        await chrome.bookmarks.remove(existing[0].id);
+        bookmarksCache = null;
+        return { ok: true, toast: "Bookmark dihapus" };
+      }
+      await chrome.bookmarks.create({
+        title: activeTab.title || activeTab.url,
+        url: activeTab.url,
+      });
+      bookmarksCache = null;
+      return { ok: true, toast: "Ditambahkan ke Bookmark ★" };
+    }
+    case "OPEN_INCOGNITO": {
+      if (!activeTab?.url) return { ok: false };
+      try {
+        await chrome.windows.create({ url: activeTab.url, incognito: true });
+        return { ok: true };
+      } catch {
+        return { ok: false, toast: "Aktifkan 'Allow in Incognito' di ekstensi" };
+      }
+    }
+    case "HARD_RELOAD": {
+      if (!activeTab?.id) return { ok: false };
+      await chrome.tabs.reload(activeTab.id, { bypassCache: true });
+      return { ok: true };
+    }
+    case "CLOSE_TAB": {
+      if (!activeTab?.id) return { ok: false };
+      await chrome.tabs.remove(activeTab.id);
+      return { ok: true };
+    }
+    case "CLOSE_OTHER_TABS": {
+      if (!activeTab?.id) return { ok: false };
+      const all = await chrome.tabs.query({ windowId: activeTab.windowId });
+      const toClose = all.filter((t) => !t.pinned && t.id !== activeTab.id).map((t) => t.id);
+      if (toClose.length) {
+        await chrome.tabs.remove(toClose);
+      }
+      return { ok: true, toast: `${toClose.length} tab ditutup` };
+    }
+    case "OPEN_INTERNAL_URL": {
+      if (!targetUrl) return { ok: false };
+      await chrome.tabs.create({ url: targetUrl, active: true });
+      return { ok: true };
+    }
+    default:
+      return { ok: false };
+  }
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -429,6 +683,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
     if (msg?.type === "EXECUTE_ITEM") {
       return await handleExecuteItem(msg, sender);
+    }
+
+    if (msg?.type === "EXECUTE_ACTION") {
+      return await handleExecuteAction(msg, sender);
     }
 
     if (msg?.type === "RESOLVE_AND_EXECUTE") {

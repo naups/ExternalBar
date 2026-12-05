@@ -1,0 +1,135 @@
+// tests/tools.test.mjs
+import assert from "node:assert/strict";
+import {
+  evaluateBang,
+  evaluateColor,
+  evaluateCommandPalette,
+  evaluateConversion,
+  evaluateInlineDevTool,
+  evaluateMath,
+  parseCurrencyQuery,
+} from "../core/tools.js";
+
+// 1. Math calculator (arithmetic, percentages, scientific functions, keepOpenAndReplace)
+{
+  assert.equal(evaluateMath("2+2")?.copyValue, "4");
+  assert.equal(evaluateMath("(10 + 5) * 3")?.copyValue, "45");
+  assert.equal(evaluateMath("2^3^2")?.copyValue, "512");
+  assert.equal(evaluateMath("0.1 + 0.2")?.copyValue, "0.3");
+  assert.equal(evaluateMath("150 + 10%")?.copyValue, "165");
+  assert.equal(evaluateMath("200 - 15%")?.copyValue, "170");
+  assert.equal(evaluateMath("20% of 500")?.copyValue, "100");
+  assert.equal(evaluateMath("10 % 3")?.copyValue, "1");
+  assert.equal(evaluateMath("10 mod 3")?.copyValue, "1");
+  assert.equal(evaluateMath("sqrt(144) + pow(2, 3)")?.copyValue, "20");
+  assert.equal(evaluateMath("round(pi, 0)") ?? null, null); // round takes 1 arg
+  assert.equal(evaluateMath("round(pi)")?.copyValue, "3");
+  assert.equal(evaluateMath("log10(100)")?.copyValue, "2");
+  assert.equal(evaluateMath("2+2")?.keepOpenAndReplace, true);
+
+  // Negative cases: must NEVER hijack normal numbers, dates, IPs, or text queries
+  assert.equal(evaluateMath("42"), null);
+  assert.equal(evaluateMath("0.24"), null);
+  assert.equal(evaluateMath("2026-12-06"), null);
+  assert.equal(evaluateMath("chapter 61"), null);
+  assert.equal(evaluateMath("e"), null);
+  assert.equal(evaluateMath("127.0.0.1"), null);
+}
+
+// 2. Color parser & converter
+{
+  const hexRes = evaluateColor("#d4b46a");
+  assert.equal(hexRes.length, 3);
+  assert.equal(hexRes[0].copyValue, "#D4B46A");
+  assert.equal(hexRes[0].swatchColor, "#D4B46A");
+  assert.equal(hexRes[1].copyValue, "rgb(212, 180, 106)");
+  assert.equal(hexRes[2].copyValue, "hsl(42, 55%, 62%)");
+
+  const shortHex = evaluateColor("#f60");
+  assert.equal(shortHex[0].copyValue, "#FF6600");
+
+  const rgbRes = evaluateColor("rgb(212, 180, 106)");
+  assert.equal(rgbRes[0].copyValue, "#D4B46A");
+
+  const hslRes = evaluateColor("hsl(42, 56%, 62%)");
+  assert.equal(hslRes.length, 3);
+  assert.ok(hslRes[0].copyValue.startsWith("#"));
+
+  assert.deepEqual(evaluateColor("facade"), []);
+  assert.deepEqual(evaluateColor("coffee"), []);
+}
+
+// 3. Unit & Currency Converter
+{
+  assert.equal(evaluateConversion("32 c to f")?.copyValue, "89.6");
+  assert.equal(evaluateConversion("16px to rem")?.copyValue, "1");
+  assert.equal(evaluateConversion("2.5 h to min")?.copyValue, "150");
+  assert.equal(evaluateConversion("256 mb ke gb")?.copyValue, "0.256");
+  const kmToMi = Number(evaluateConversion("100 km to mi")?.copyValue);
+  assert.ok(kmToMi > 62.13 && kmToMi < 62.15);
+
+  const mockRates = { USD: 1, IDR: 16000, CNY: 7.2 };
+  assert.deepEqual(parseCurrencyQuery("usd to idr"), { amount: 1, from: "USD", to: "IDR" });
+  assert.deepEqual(parseCurrencyQuery("0.24 usd to yuan"), { amount: 0.24, from: "USD", to: "CNY" });
+  assert.equal(evaluateConversion("usd to idr", mockRates)?.copyValue, "16000");
+  assert.equal(evaluateConversion("0.24 usd to yuan", mockRates)?.copyValue, "1.73");
+}
+
+// 4. Custom Search Bangs (!)
+{
+  const yt = evaluateBang("!yt lo fi");
+  assert.equal(yt.length, 1);
+  assert.equal(yt[0].type, "bang");
+  assert.equal(yt[0].url, "https://www.youtube.com/results?search_query=lo%20fi");
+
+  const gh = evaluateBang("!gh externalbar");
+  assert.equal(gh[0].url, "https://github.com/search?q=externalbar");
+
+  const hints = evaluateBang("!");
+  assert.ok(hints.length >= 10);
+  assert.ok(hints.every((h) => h.type === "bang-hint"));
+
+  const custom = evaluateBang("!docs hooks", [
+    { trigger: "docs", name: "React Docs", urlTemplate: "https://react.dev/?q=%s" },
+  ]);
+  assert.equal(custom[0].url, "https://react.dev/?q=hooks");
+}
+
+// 5. Quick Actions (> Command Palette) & Dev Micro-Tools
+{
+  const allCmds = evaluateCommandPalette(">", {
+    activeTab: { url: "https://example.com", title: "Example", mutedInfo: { muted: false }, pinned: false },
+    isBookmarked: false,
+  });
+  assert.ok(allCmds.some((c) => c.clientAction === "EYEDROPPER"));
+  assert.ok(allCmds.some((c) => c.actionId === "TOGGLE_MUTE"));
+  assert.ok(allCmds.some((c) => c.actionId === "TOGGLE_PIN"));
+  assert.ok(allCmds.some((c) => c.actionId === "REOPEN_TAB"));
+
+  const enc = evaluateCommandPalette(">b64 halo dunia");
+  assert.equal(enc[0].type, "tool");
+  const dec = evaluateCommandPalette(`>b64d ${enc[0].copyValue}`);
+  assert.equal(dec[0].copyValue, "halo dunia");
+
+  const urlEnc = evaluateCommandPalette(">url a b&c");
+  assert.equal(urlEnc[0].copyValue, "a%20b%26c");
+  const urlDec = evaluateCommandPalette(`>urld ${urlEnc[0].copyValue}`);
+  assert.equal(urlDec[0].copyValue, "a b&c");
+
+  const uuidRes = evaluateCommandPalette(">uuid");
+  assert.match(
+    uuidRes[0].copyValue,
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+  );
+
+  const nowRes = evaluateCommandPalette(">now");
+  assert.equal(nowRes.length, 3);
+
+  const ts10 = evaluateInlineDevTool("1796460589");
+  assert.ok(ts10?.copyValue.startsWith("2026-12-05T"));
+  const ts13 = evaluateInlineDevTool("1796460589000");
+  assert.equal(ts13?.copyValue, ts10?.copyValue);
+  assert.equal(evaluateInlineDevTool("12345"), null);
+}
+
+console.log("ALL ExternalBar v1.2 tools tests PASSED!");

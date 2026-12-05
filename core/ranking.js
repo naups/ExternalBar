@@ -1,5 +1,5 @@
 // core/ranking.js
-// Pure Zen/Firefox Places-inspired ranking engine for ExternalBar v1.1.
+// Pure Zen/Firefox Places-inspired ranking engine for ExternalBar v1.2.
 // Zero external dependencies; runs identically in Chrome MV3 and Node tests.
 
 const PREFIX_MODES = {
@@ -7,6 +7,8 @@ const PREFIX_MODES = {
   "%": "tabs",
   "^": "history",
   "?": "search",
+  ">": "commands",
+  "!": "bangs",
 };
 
 const SEARCH_HOSTS = [
@@ -289,6 +291,7 @@ export function scoreTokenMatch(candidate, tokens, fullQueryLower, tokenMatchers
 export function mergeSources({
   bookmarks = [],
   tabs = [],
+  closedTabs = [],
   history = [],
   excludeTabId = null,
 }) {
@@ -307,6 +310,8 @@ export function mergeSources({
         bookmarkTitle: "",
         isBookmark: false,
         isTab: false,
+        isClosedTab: false,
+        sessionId: null,
         tabId: null,
         windowId: null,
         visitCount: 0,
@@ -344,6 +349,25 @@ export function mergeSources({
     }
     if (tab.title && (!entry.title || brokenTitleMultiplier(entry.title, entry.url) < 1)) {
       entry.title = tab.title;
+    }
+  }
+
+  for (const ct of closedTabs) {
+    if (!ct?.url) continue;
+    if (INTERNAL_NEW_TAB_RE.test(ct.url) || ct.url.startsWith("chrome-extension://")) {
+      continue;
+    }
+    const existing = byKey.get(canonicalizeUrl(ct.url));
+    if (existing?.isTab) continue;
+
+    const entry = existing || ensureEntry(ct.url);
+    if (!entry.isClosedTab) {
+      entry.isClosedTab = true;
+      entry.sessionId = ct.sessionId || null;
+    }
+    entry.lastVisitTime = Math.max(entry.lastVisitTime, Number(ct.lastVisitTime) || 0);
+    if (ct.title && (!entry.title || brokenTitleMultiplier(entry.title, entry.url) < 1)) {
+      entry.title = ct.title;
     }
   }
 
@@ -387,6 +411,7 @@ export function rankCandidates({
   rawQuery = "",
   bookmarks = [],
   tabs = [],
+  closedTabs = [],
   history = [],
   excludeTabId = null,
   limit = 9,
@@ -396,7 +421,7 @@ export function rankCandidates({
   const { mode, query, tokens } = parsed;
   const fullQueryLower = query.toLowerCase();
 
-  const merged = mergeSources({ bookmarks, tabs, history, excludeTabId });
+  const merged = mergeSources({ bookmarks, tabs, closedTabs, history, excludeTabId });
 
   // Zero-query state: clean Zen Browser style (Open Tabs + Bookmarks + Top Frecent Sites)
   if (tokens.length === 0 && mode !== "search") {
@@ -411,11 +436,18 @@ export function rankCandidates({
       const frecency = computeFrecency(c, now);
       const baseFrecency = c.isBookmark ? Math.max(frecency, 320) : frecency;
       const tabBoost = c.isTab ? 520 : 0;
+      const closedBoost = c.isClosedTab ? 260 : 0;
       const bmBoost = c.isBookmark ? 380 : 0;
       const titleMult = c.isBookmark ? 1.0 : brokenTitleMultiplier(c.title, c.url);
-      const totalScore = (baseFrecency + tabBoost + bmBoost) * titleMult;
+      const totalScore = (baseFrecency + tabBoost + closedBoost + bmBoost) * titleMult;
       return {
-        type: c.isTab ? "tab" : c.isBookmark ? "bookmark" : "history",
+        type: c.isTab
+          ? "tab"
+          : c.isClosedTab
+            ? "closed-tab"
+            : c.isBookmark
+              ? "bookmark"
+              : "history",
         ...c,
         score: totalScore,
       };
@@ -511,13 +543,20 @@ function rankLocalMatches(merged, mode, tokens, fullQueryLower, now) {
     const effectiveFrecency = c.isBookmark ? Math.max(rawFrecency, 450) : rawFrecency;
     const bmBonus = c.isBookmark ? 2200 : 0;
     const tabBonus = c.isTab ? 1400 : 0;
+    const closedBonus = c.isClosedTab ? 650 : 0;
     const titleMult = c.isBookmark ? 1.0 : brokenTitleMultiplier(c.title, c.url);
 
     const totalScore =
-      (match.matchScore * effectiveFrecency + bmBonus + tabBonus) * titleMult;
+      (match.matchScore * effectiveFrecency + bmBonus + tabBonus + closedBonus) * titleMult;
 
     scored.push({
-      type: c.isTab ? "tab" : c.isBookmark ? "bookmark" : "history",
+      type: c.isTab
+        ? "tab"
+        : c.isClosedTab
+          ? "closed-tab"
+          : c.isBookmark
+            ? "bookmark"
+            : "history",
       ...c,
       strongSiteMatch: match.strongSiteMatch,
       score: totalScore,

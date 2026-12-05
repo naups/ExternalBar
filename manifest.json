@@ -1,13 +1,14 @@
 {
   "manifest_version": 3,
   "name": "ExternalBar",
-  "version": "1.1",
-  "version_name": "1.1",
-  "description": "Zen Browser & Firefox AwesomeBar behavior for Chromium: centered floating command bar, Bookmark-first Frecency, title search, and zero search-suggestion poisoning.",
+  "version": "1.2",
+  "version_name": "1.2",
+  "description": "Zen Browser & Firefox AwesomeBar behavior for Chromium: centered floating command bar, Bookmark-first Frecency, Math, Color Picker, Quick Actions, Bangs, and zero search-suggestion poisoning.",
   "permissions": [
     "bookmarks",
     "history",
     "tabs",
+    "sessions",
     "search",
     "storage",
     "favicon",
