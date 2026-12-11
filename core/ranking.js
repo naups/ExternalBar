@@ -1,5 +1,5 @@
 // core/ranking.js
-// Pure Zen/Firefox Places-inspired ranking engine for ExternalBar v1.2.
+// Pure Zen/Firefox Places-inspired ranking engine for ExternalBar.
 // Zero external dependencies; runs identically in Chrome MV3 and Node tests.
 
 const PREFIX_MODES = {

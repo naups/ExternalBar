@@ -82,22 +82,52 @@
     });
   }
 
-  // Fallback listener for Alt+D when unbound from Brave's native "Focus address bar"
+  const MODIFIER_KEYS = new Set(["Alt", "Control", "Shift", "Meta"]);
+
+  // Capture-phase guard at document_start: handles Alt+D fallback and blocks both
+  // capture- and bubble-phase webpage listeners while ExternalBar is visible.
   window.addEventListener(
     "keydown",
     (e) => {
       if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === "KeyD") {
         e.preventDefault();
-        e.stopPropagation();
+        e.stopImmediatePropagation();
+        if (e.repeat) return;
         if (barInstance?.isVisible()) {
           barInstance.hide();
         } else {
           showOverlay({ disposition: "CURRENT_TAB", prefillCurrentUrl: true });
         }
+        return;
+      }
+
+      if (barInstance?.isVisible() && hostEl && e.composedPath().includes(hostEl)) {
+        barInstance.handleKeyDown(e);
+        e.stopImmediatePropagation();
       }
     },
     true
   );
+
+  for (const evtName of ["keypress", "keyup"]) {
+    window.addEventListener(
+      evtName,
+      (e) => {
+        if (!barInstance?.isVisible() || !hostEl || !e.composedPath().includes(hostEl)) return;
+        if (evtName === "keyup" && MODIFIER_KEYS.has(e.key)) return;
+        e.stopImmediatePropagation();
+      },
+      true
+    );
+  }
+
+  window.addEventListener("pagehide", () => {
+    barInstance?.hide();
+  });
+
+  window.addEventListener("pageshow", (e) => {
+    if (e.persisted) barInstance?.hide();
+  });
 
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (msg?.type === "PING_OVERLAY") {

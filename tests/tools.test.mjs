@@ -7,6 +7,7 @@ import {
   evaluateConversion,
   evaluateInlineDevTool,
   evaluateMath,
+  normalizeBangTemplate,
   parseCurrencyQuery,
 } from "../core/tools.js";
 
@@ -84,15 +85,38 @@ import {
 
   const gh = evaluateBang("!gh externalbar");
   assert.equal(gh[0].url, "https://github.com/search?q=externalbar");
+  assert.equal(gh[0].icon, "brand-gh");
+
+  const ghHint = evaluateBang("!gh");
+  assert.equal(ghHint[0].icon, "brand-gh");
 
   const hints = evaluateBang("!");
   assert.ok(hints.length >= 10);
   assert.ok(hints.every((h) => h.type === "bang-hint"));
+  assert.ok(
+    hints.every((h) => typeof h.icon === "string" && h.icon.startsWith("brand-")),
+    "Every default bang must have a brand-* icon"
+  );
 
   const custom = evaluateBang("!docs hooks", [
     { trigger: "docs", name: "React Docs", urlTemplate: "https://react.dev/?q=%s" },
   ]);
   assert.equal(custom[0].url, "https://react.dev/?q=hooks");
+  assert.equal(custom[0].iconUrl, "https://react.dev/");
+
+  // v1.3 regression: URL scheme normalization & safety validation for custom bangs
+  assert.equal(normalizeBangTemplate("example.org/search?q=%s"), "https://example.org/search?q=%s");
+  assert.equal(normalizeBangTemplate("https://docs.rs/releases/search?query="), "https://docs.rs/releases/search?query=%s");
+  assert.equal(normalizeBangTemplate("javascript:alert(%s)"), null);
+  assert.equal(normalizeBangTemplate("data:text/html,%s"), null);
+  assert.equal(normalizeBangTemplate("not a url"), null);
+
+  const sanitizedCustom = evaluateBang("!safe test", [
+    { trigger: "safe", name: "Safe", urlTemplate: "example.org/s?q=%s" },
+    { trigger: "evil", name: "Evil", urlTemplate: "javascript:alert(%s)" },
+  ]);
+  assert.equal(sanitizedCustom[0].url, "https://example.org/s?q=test");
+  assert.equal(evaluateBang("!evil test", [{ trigger: "evil", name: "Evil", urlTemplate: "javascript:alert(%s)" }]).length, 0);
 }
 
 // 5. Quick Actions (> Command Palette) & Dev Micro-Tools
@@ -127,9 +151,27 @@ import {
 
   const ts10 = evaluateInlineDevTool("1796460589");
   assert.ok(ts10?.copyValue.startsWith("2026-12-05T"));
+  assert.equal(ts10?.icon, "clock");
   const ts13 = evaluateInlineDevTool("1796460589000");
   assert.equal(ts13?.copyValue, ts10?.copyValue);
   assert.equal(evaluateInlineDevTool("12345"), null);
+
+  // Every tool/action item must include a non-empty semantic icon key
+  assert.equal(evaluateMath("2+2")?.icon, "calc");
+  assert.equal(evaluateConversion("32 c to f")?.icon, "convert");
+  assert.equal(evaluateConversion("usd to idr", { USD: 1, IDR: 16000 })?.icon, "currency");
+  assert.ok(allCmds.every((c) => typeof c.icon === "string" && c.icon.length > 0));
+  assert.equal(enc[0].icon, "code");
+  assert.equal(urlEnc[0].icon, "link");
+  assert.equal(uuidRes[0].icon, "fingerprint");
+  assert.ok(nowRes.every((n) => n.icon === "clock"));
+  // v1.3 regression: standalone New Tab / chrome-extension:// must not expose page URL actions
+  const newTabCmds = evaluateCommandPalette(">", {
+    activeTab: { url: "chrome-extension://abcdefghijklmnop/pages/newtab.html?focus=1", title: "New Tab" },
+    isBookmarked: false,
+  });
+  assert.equal(newTabCmds.some((c) => c.id === "copy" || c.id === "copymd" || c.id === "bookmark" || c.id === "incognito"), false);
+  assert.ok(newTabCmds.some((c) => c.id === "mute"));
 }
 
-console.log("ALL ExternalBar v1.2 tools tests PASSED!");
+console.log("ALL ExternalBar v1.3.0 tools tests PASSED!");

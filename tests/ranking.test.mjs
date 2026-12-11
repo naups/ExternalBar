@@ -347,8 +347,8 @@ const history = [
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
   assert.equal(manifest.manifest_version, 3);
   assert.equal(manifest.name, "ExternalBar");
-  assert.equal(manifest.version, "1.2");
-  assert.equal(manifest.version_name, "1.2");
+  assert.equal(manifest.version, "1.3.0");
+  assert.equal(manifest.version_name, "1.3.0");
   assert.equal("key" in manifest, false, "manifest.json must not contain an extension dev key");
   assert.ok(manifest.permissions.includes("sessions"), "v1.2 requires sessions permission");
   assert.equal(
@@ -406,4 +406,4 @@ const history = [
   }
 }
 
-console.log("ALL ExternalBar v1.2 tests & manifest checks PASSED!");
+console.log("ALL ExternalBar v1.3.0 tests & manifest checks PASSED!");

@@ -1,5 +1,5 @@
 // background.js
-// Manifest V3 Service Worker for ExternalBar v1.2.
+// Manifest V3 Service Worker for ExternalBar.
 
 import {
   canonicalizeUrl,
@@ -23,18 +23,24 @@ const DEFAULT_SETTINGS = {
   interceptCtrlT: true,
   backdropBlur: true,
   currencyRates: true,
+  theme: "auto",
   customBangs: [],
 };
 
 const FX_TTL_MS = 6 * 60 * 60 * 1000;
+const RECENT_HISTORY_LIMIT = 1000;
+const FTS_CACHE_TTL_MS = 20_000;
+const FTS_CACHE_MAX = 24;
 let settingsCache = { ...DEFAULT_SETTINGS };
 let settingsLoaded = false;
 
 let bookmarksCache = null;
 let recentHistoryCache = { items: [], fetchedAt: 0 };
+const ftsHistoryCache = new Map();
 let openTabsCache = { items: null, fetchedAt: 0 };
 let closedTabsCache = { items: null, fetchedAt: 0 };
 let currencyCache = { rates: null, fetchedAt: 0 };
+let currencyFetchPromise = null;
 const lastRealTabByWindow = new Map();
 
 async function getOpenTabs() {
@@ -97,6 +103,33 @@ async function getRecentlyClosedTabs() {
   }
 }
 
+function fetchCurrencyRatesFromNetwork(timeoutMs = 1500) {
+  if (currencyFetchPromise) return currencyFetchPromise;
+  currencyFetchPromise = (async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const resp = await fetch("https://open.er-api.com/v6/latest/USD", {
+        signal: controller.signal,
+      });
+      if (!resp.ok) return currencyCache.rates;
+      const data = await resp.json();
+      if (data?.result === "success" && data?.rates) {
+        currencyCache = { rates: data.rates, fetchedAt: Date.now() };
+        chrome.storage.local.set({ currencyCache }).catch(() => {});
+        return currencyCache.rates;
+      }
+    } catch {
+      // Offline or timeout: keep stale cache if available
+    } finally {
+      clearTimeout(timer);
+      currencyFetchPromise = null;
+    }
+    return currencyCache.rates;
+  })();
+  return currencyFetchPromise;
+}
+
 async function getCurrencyRates(allowFetch = true) {
   const settings = await ensureSettings();
   if (!settings.currencyRates) return null;
@@ -121,24 +154,13 @@ async function getCurrencyRates(allowFetch = true) {
 
   if (!allowFetch) return currencyCache.rates;
 
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4000);
-    const resp = await fetch("https://open.er-api.com/v6/latest/USD", {
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-    if (!resp.ok) return currencyCache.rates;
-    const data = await resp.json();
-    if (data?.result === "success" && data?.rates) {
-      currencyCache = { rates: data.rates, fetchedAt: Date.now() };
-      chrome.storage.local.set({ currencyCache }).catch(() => {});
-      return currencyCache.rates;
-    }
-  } catch {
-    // Offline or timeout: fall back to stale cache if available
+  // Stale-while-revalidate: return stale rates immediately without blocking UI
+  if (currencyCache.rates) {
+    void fetchCurrencyRatesFromNetwork(4000);
+    return currencyCache.rates;
   }
-  return currencyCache.rates;
+
+  return await fetchCurrencyRatesFromNetwork(1500);
 }
 
 async function ensureSettings() {
@@ -155,12 +177,17 @@ async function ensureSettings() {
   return settingsCache;
 }
 
-function isBlankNewTabUrl(url = "") {
+function isInterceptableNewTabUrl(url = "") {
   if (!url) return false;
   if (/^(chrome|brave|edge|vivaldi):\/\/newtab\/?/i.test(url)) return true;
   if (url === "about:newtab" || url === "about:blank") return true;
-  const extBase = chrome.runtime.getURL("pages/");
-  return url.startsWith(extBase);
+  return url.startsWith(chrome.runtime.getURL("pages/redirect.html"));
+}
+
+function isBlankNewTabUrl(url = "") {
+  if (!url) return false;
+  if (isInterceptableNewTabUrl(url)) return true;
+  return url.startsWith(chrome.runtime.getURL("pages/"));
 }
 
 function isInjectableWebUrl(url = "") {
@@ -250,6 +277,7 @@ chrome.tabs.onRemoved.addListener(() => {
 if (chrome.history?.onVisited) {
   chrome.history.onVisited.addListener(() => {
     recentHistoryCache.fetchedAt = 0;
+    ftsHistoryCache.clear();
   });
 }
 
@@ -287,7 +315,7 @@ chrome.tabs.onCreated.addListener(async (newTab) => {
   if (!settings.interceptCtrlT) return;
 
   const candidateUrl = newTab.pendingUrl || newTab.url || "";
-  if (!isBlankNewTabUrl(candidateUrl)) return;
+  if (!isInterceptableNewTabUrl(candidateUrl)) return;
 
   const prev = await getLastRealTab(newTab.windowId);
   if (!prev || prev.tabId === newTab.id || !isInjectableWebUrl(prev.url)) {
@@ -344,23 +372,34 @@ async function getHistoryForQuery(parsedQuery) {
   if (now - recentHistoryCache.fetchedAt > 15000 || !recentHistoryCache.items.length) {
     const recent = await chrome.history.search({
       text: "",
-      maxResults: 1000,
+      maxResults: RECENT_HISTORY_LIMIT,
       startTime: 0,
     });
     recentHistoryCache = { items: recent, fetchedAt: now };
   }
 
-  const ftsQuery = parsedQuery ? parsedQuery.replace(/^https?:\/\/(www\.)?/i, "") : "";
-  if (!ftsQuery || ftsQuery.length < 2) {
+  const ftsQuery = parsedQuery ? parsedQuery.replace(/^https?:\/\/(www\.)?/i, "").trim() : "";
+  // If RAM cache holds the entire browser history (< limit), disk FTS cannot find anything extra
+  if (!ftsQuery || ftsQuery.length < 3 || recentHistoryCache.items.length < RECENT_HISTORY_LIMIT) {
     return recentHistoryCache.items;
   }
 
-  // Query Chrome's native SQLite FTS index for deeper matches (e.g. older titles)
-  const targeted = await chrome.history.search({
-    text: ftsQuery,
-    maxResults: 300,
-    startTime: 0,
-  });
+  const cacheKey = ftsQuery.toLowerCase();
+  const cached = ftsHistoryCache.get(cacheKey);
+  let targeted;
+  if (cached && now - cached.fetchedAt < FTS_CACHE_TTL_MS) {
+    targeted = cached.items;
+  } else {
+    targeted = await chrome.history.search({
+      text: ftsQuery,
+      maxResults: 200,
+      startTime: 0,
+    });
+    if (ftsHistoryCache.size >= FTS_CACHE_MAX) {
+      ftsHistoryCache.delete(ftsHistoryCache.keys().next().value);
+    }
+    ftsHistoryCache.set(cacheKey, { items: targeted, fetchedAt: now });
+  }
 
   const combined = new Map();
   for (const h of recentHistoryCache.items) {
@@ -422,11 +461,8 @@ async function computeResultsForQuery(rawQuery, msg, sender, limit = 9) {
     getHistoryForQuery(parsed.query),
   ]);
 
-  // In CURRENT_TAB overlay mode, exclude the active tab itself from "Switch to Tab"
-  const excludeTabId =
-    !msg.isStandaloneNewTab && msg.disposition === "CURRENT_TAB" && sender?.tab?.id
-      ? sender.tab.id
-      : null;
+  // In any in-page overlay mode, exclude the active tab itself from "Switch to Tab"
+  const excludeTabId = !msg.isStandaloneNewTab && sender?.tab?.id ? sender.tab.id : null;
 
   const { items } = rankCandidates({
     rawQuery,
@@ -606,7 +642,16 @@ async function handleExecuteAction(msg, sender) {
     }
     case "REOPEN_TAB": {
       if (!chrome.sessions?.restore) return { ok: false };
-      await chrome.sessions.restore();
+      const recent = await chrome.sessions.getRecentlyClosed({ maxResults: 15 });
+      const target = recent.find((s) => {
+        if (s.tab?.url) return !isBlankNewTabUrl(s.tab.url);
+        return Boolean(s.window?.tabs?.some((t) => t?.url && !isBlankNewTabUrl(t.url)));
+      });
+      const sessionId = target?.tab?.sessionId || target?.window?.sessionId;
+      if (!sessionId) {
+        return { ok: false, toast: "Tidak ada tab tertutup" };
+      }
+      await chrome.sessions.restore(sessionId);
       closedTabsCache.fetchedAt = 0;
       return { ok: true };
     }
@@ -701,6 +746,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (msg.url) {
         await chrome.history.deleteUrl({ url: msg.url });
         recentHistoryCache.fetchedAt = 0;
+        ftsHistoryCache.clear();
       }
       return { ok: true };
     }

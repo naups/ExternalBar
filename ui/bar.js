@@ -55,49 +55,220 @@
     svg.setAttribute("stroke-linejoin", "round");
     svg.setAttribute("class", className);
 
-    const addPath = (d) => {
-      const p = document.createElementNS(ns, "path");
-      p.setAttribute("d", d);
-      svg.appendChild(p);
+    const addEl = (tag, attrs) => {
+      const el = document.createElementNS(ns, tag);
+      for (const [k, v] of Object.entries(attrs)) {
+        el.setAttribute(k, String(v));
+      }
+      svg.appendChild(el);
+      return el;
     };
+    const addPath = (d, extra = {}) => addEl("path", { d, ...extra });
 
-    if (kind === "search") {
-      const c = document.createElementNS(ns, "circle");
-      c.setAttribute("cx", "11");
-      c.setAttribute("cy", "11");
-      c.setAttribute("r", "7");
-      svg.appendChild(c);
-      addPath("m20 20-3.5-3.5");
-    } else if (kind === "settings") {
-      const c = document.createElementNS(ns, "circle");
-      c.setAttribute("cx", "12");
-      c.setAttribute("cy", "12");
-      c.setAttribute("r", "3");
-      svg.appendChild(c);
-      addPath(
-        "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
-      );
-    } else if (kind === "calc") {
-      addPath("M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z");
-      addPath("M8 8h8M8 13h2M12 13h2M16 13h0M8 17h2M12 17h2M16 17h0");
-    } else if (kind === "bolt") {
-      addPath("M13 2 4 14h7l-1 8 10-12h-7l0-8z");
-    } else if (kind === "clock") {
-      const c = document.createElementNS(ns, "circle");
-      c.setAttribute("cx", "12");
-      c.setAttribute("cy", "12");
-      c.setAttribute("r", "9");
-      svg.appendChild(c);
-      addPath("M12 7v5l3 2");
-    } else if (kind === "bang") {
-      addPath("M12 5v9M12 18.5v.5");
-    } else {
-      const c = document.createElementNS(ns, "circle");
-      c.setAttribute("cx", "12");
-      c.setAttribute("cy", "12");
-      c.setAttribute("r", "9");
-      svg.appendChild(c);
-      addPath("M3.6 9h16.8M3.6 15h16.8M12 3a14.5 14.5 0 0 0 0 18M12 3a14.5 14.5 0 0 1 0 18");
+    switch (kind) {
+      case "brand-gh":
+        svg.setAttribute("stroke", "none");
+        addPath(
+          "M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.56-.29-5.25-1.28-5.25-5.69 0-1.26.45-2.29 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11 11 0 0 1 5.79 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.09 0 4.42-2.69 5.39-5.26 5.68.41.35.78 1.05.78 2.12 0 1.53-.01 2.77-.01 3.14 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z",
+          { fill: "currentColor" }
+        );
+        break;
+      case "brand-yt":
+        svg.setAttribute("stroke", "none");
+        addEl("rect", { x: 2, y: 5, width: 20, height: 14, rx: 4, fill: "#FF0000" });
+        addPath("M10 9l6 3-6 3z", { fill: "#FFFFFF" });
+        break;
+      case "brand-wiki":
+        svg.setAttribute("stroke", "none");
+        addPath(
+          "M2.5 6h3.4l2.7 8.4L11.2 6h1.6l2.6 8.4L18.1 6h3.4l-.8 1.5h-.9L16 18.5h-1.4L12 10.9 9.4 18.5H8L4.2 7.5h-.9L2.5 6z",
+          { fill: "currentColor" }
+        );
+        break;
+      case "brand-reddit":
+        svg.setAttribute("stroke", "none");
+        addEl("circle", { cx: 12, cy: 12, r: 10, fill: "#FF4500" });
+        addEl("ellipse", { cx: 12, cy: 13.5, rx: 5.5, ry: 3.9, fill: "#FFFFFF" });
+        addEl("circle", { cx: 7.2, cy: 11.2, r: 1.3, fill: "#FFFFFF" });
+        addEl("circle", { cx: 16.8, cy: 11.2, r: 1.3, fill: "#FFFFFF" });
+        addPath("M12 9.6l1.3-3.5 2.6.6", {
+          stroke: "#FFFFFF",
+          "stroke-width": "1.5",
+          fill: "none",
+        });
+        addEl("circle", { cx: 16.5, cy: 6.9, r: 1.1, fill: "#FFFFFF" });
+        addEl("circle", { cx: 9.8, cy: 13, r: 0.9, fill: "#FF4500" });
+        addEl("circle", { cx: 14.2, cy: 13, r: 0.9, fill: "#FF4500" });
+        addPath("M9.8 15.3c1.3.9 3.1.9 4.4 0", {
+          stroke: "#FF4500",
+          "stroke-width": "1.2",
+          fill: "none",
+        });
+        break;
+      case "brand-google":
+        svg.setAttribute("stroke", "none");
+        addPath(
+          "M21.6 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.4c-.2 1.2-1 2.3-2 3v2.5h3.2c1.9-1.7 3-4.3 3-7.3z",
+          { fill: "#4285F4" }
+        );
+        addPath(
+          "M12 22c2.7 0 5-.9 6.6-2.5l-3.2-2.5c-.9.6-2 1-3.4 1-2.6 0-4.9-1.8-5.7-4.2H3v2.6A10 10 0 0 0 12 22z",
+          { fill: "#34A853" }
+        );
+        addPath(
+          "M6.3 13.8A6 6 0 0 1 6 12c0-.6.1-1.2.3-1.8V7.6H3A10 10 0 0 0 2 12c0 1.6.4 3.1 1 4.4l3.3-2.6z",
+          { fill: "#FBBC05" }
+        );
+        addPath(
+          "M12 6c1.5 0 2.8.5 3.8 1.5l2.8-2.8C17 3.1 14.7 2 12 2A10 10 0 0 0 3 7.6l3.3 2.6C7.1 7.8 9.4 6 12 6z",
+          { fill: "#EA4335" }
+        );
+        break;
+      case "brand-mdn":
+        svg.setAttribute("stroke", "none");
+        addEl("rect", { x: 2.5, y: 2.5, width: 19, height: 19, rx: 4, fill: "#2563EB" });
+        addPath("M6.5 17V7h2.3l3.2 4.8L15.2 7h2.3v10h-2.1v-6.2l-3 4.3h-.8l-3-4.3V17H6.5z", {
+          fill: "#FFFFFF",
+        });
+        break;
+      case "brand-npm":
+        svg.setAttribute("stroke", "none");
+        addEl("rect", { x: 2.5, y: 2.5, width: 19, height: 19, rx: 3.5, fill: "#CB3837" });
+        addPath("M7.2 17.2V6.8h9.6v10.4h-2.8V9.6h-4v7.6H7.2z", { fill: "#FFFFFF" });
+        break;
+      case "brand-maps":
+        svg.setAttribute("stroke", "none");
+        addPath(
+          "M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7z",
+          { fill: "#EA4335" }
+        );
+        addEl("circle", { cx: 12, cy: 9, r: 2.8, fill: "#FFFFFF" });
+        break;
+      case "brand-translate":
+        svg.setAttribute("stroke", "none");
+        addEl("rect", { x: 2.5, y: 2.5, width: 19, height: 19, rx: 4, fill: "#2563EB" });
+        addPath("M7 15.5l2.5-7h1.4l2.5 7h-1.4l-.5-1.6H8.9l-.5 1.6H7zm2.3-2.8h1.8l-.9-2.8-.9 2.8z", {
+          fill: "#FFFFFF",
+        });
+        addPath("M14 9h4.5M16.2 7.5V9c0 2.5-1.2 4.5-2.7 5.5M14.8 11.2c.7 1.3 1.8 2.4 3.2 3.1", {
+          stroke: "#FFFFFF",
+          "stroke-width": "1.3",
+          fill: "none",
+        });
+        break;
+      case "search":
+        addEl("circle", { cx: 11, cy: 11, r: 7 });
+        addPath("m20 20-3.5-3.5");
+        break;
+      case "settings":
+        addEl("circle", { cx: 12, cy: 12, r: 3 });
+        addPath(
+          "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
+        );
+        break;
+      case "calc":
+        addEl("rect", { x: 4, y: 3, width: 16, height: 18, rx: 2 });
+        addPath("M8 7h8M8 12h2M12 12h2M16 12h.01M8 16h2M12 16h2M16 16h.01");
+        break;
+      case "convert":
+        addPath("M16 3l4 4-4 4M20 7H4M8 21l-4-4 4-4M4 17h16");
+        break;
+      case "currency":
+        addPath("M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6");
+        break;
+      case "eyedropper":
+        addPath(
+          "m2 22 1-1h3l9-9M3 21v-3l9-9M15 6l3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3L15 6z"
+        );
+        break;
+      case "volume-off":
+        addPath("M11 5L6 9H2v6h4l5 4V5zM22 9l-6 6M16 9l6 6");
+        break;
+      case "volume-on":
+        addPath("M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14");
+        break;
+      case "pin":
+        addPath("M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6a1 1 0 0 1 1-1h.5V3h-9v2H8a1 1 0 0 1 1 1v4.76z");
+        break;
+      case "duplicate":
+        addEl("rect", { x: 8, y: 8, width: 13, height: 13, rx: 2 });
+        addPath("M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1");
+        break;
+      case "undo":
+        addPath("M3 7v6h6M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13");
+        break;
+      case "copy":
+        addEl("rect", { x: 9, y: 9, width: 12, height: 12, rx: 2 });
+        addPath("M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1");
+        break;
+      case "markdown":
+        addEl("rect", { x: 3, y: 5, width: 18, height: 14, rx: 2 });
+        addPath("M7 15V9l2.5 3L12 9v6M17 15v-4m0 4-1.5-1.5M17 15l1.5-1.5");
+        break;
+      case "bookmark":
+        addPath("M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z");
+        break;
+      case "bookmark-filled":
+        addPath("M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z", {
+          fill: "currentColor",
+        });
+        break;
+      case "incognito":
+        addPath("M3 11h18M6 11l1.5-5.5a2 2 0 0 1 2-1.5h5a2 2 0 0 1 2 1.5L18 11");
+        addEl("circle", { cx: 8, cy: 16.5, r: 2.5 });
+        addEl("circle", { cx: 16, cy: 16.5, r: 2.5 });
+        addPath("M10.5 16.5h3");
+        break;
+      case "refresh":
+        addPath("M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6");
+        break;
+      case "close":
+        addEl("circle", { cx: 12, cy: 12, r: 9 });
+        addPath("m15 9-6 6M9 9l6 6");
+        break;
+      case "close-others":
+        addPath("M4 7h11a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z");
+        addPath("M8 3h11a2 2 0 0 1 2 2v11M12 11l-5 5M7 11l5 5");
+        break;
+      case "fingerprint":
+        addPath("M4 9h16M4 15h16M10 3 8 21M16 3l-2 18");
+        break;
+      case "clock":
+        addEl("circle", { cx: 12, cy: 12, r: 9 });
+        addPath("M12 7v5l3 2");
+        break;
+      case "code":
+        addPath("m16 18 6-6-6-6M8 6l-6 6 6 6");
+        break;
+      case "link":
+        addPath("M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71");
+        addPath("M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71");
+        break;
+      case "download":
+        addPath("M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3");
+        break;
+      case "puzzle":
+        addPath(
+          "M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 2c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02z"
+        );
+        break;
+      case "keyboard":
+        addEl("rect", { x: 2, y: 5, width: 20, height: 14, rx: 2 });
+        addPath("M6 9h.01M10 9h.01M14 9h.01M18 9h.01M8 13h.01M12 13h.01M16 13h.01M7 16h10");
+        break;
+      case "history":
+        addPath("M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2");
+        break;
+      case "bolt":
+        addPath("M13 2 4 14h7l-1 8 10-12h-7l0-8z");
+        break;
+      case "bang":
+        addPath("M12 5v9M12 18.5v.5");
+        break;
+      default:
+        addEl("circle", { cx: 12, cy: 12, r: 9 });
+        addPath("M3.6 9h16.8M3.6 15h16.8M12 3a14.5 14.5 0 0 0 0 18M12 3a14.5 14.5 0 0 1 0 18");
+        break;
     }
     return svg;
   }
@@ -114,6 +285,40 @@
       } else {
         container.appendChild(document.createTextNode(seg.text));
       }
+    }
+  }
+
+  const MODIFIER_KEYS = new Set(["Alt", "Control", "Shift", "Meta"]);
+  const NON_DELETABLE_TYPES = new Set([
+    "search",
+    "url",
+    "tool",
+    "action",
+    "bang",
+    "bang-hint",
+    "command-hint",
+    "closed-tab",
+  ]);
+
+  function normalizeBangUrlTemplate(raw) {
+    const trimmed = String(raw || "").trim();
+    if (!trimmed || /\s/.test(trimmed)) return null;
+    let candidate = trimmed;
+    if (/^[a-z][a-z0-9+.-]*:/i.test(candidate)) {
+      if (!/^https?:\/\//i.test(candidate)) return null;
+    } else {
+      candidate = `https://${candidate}`;
+    }
+    const finalTpl = candidate.includes("%s") ? candidate : `${candidate}%s`;
+    try {
+      const parsed = new URL(finalTpl.replace(/%s/g, "q"));
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+      if (!parsed.hostname || (!parsed.hostname.includes(".") && parsed.hostname !== "localhost")) {
+        return null;
+      }
+      return finalTpl;
+    } catch {
+      return null;
     }
   }
 
@@ -134,12 +339,15 @@
     let requestCounter = 0;
     let debounceTimer = null;
     let toastTimer = null;
+    let closeTimer = null;
     let settings = {
       interceptCtrlT: true,
       backdropBlur: true,
       currencyRates: true,
+      theme: "auto",
       customBangs: [],
     };
+    const themeRoot = container.closest?.(".eb-root") || container;
 
     const backdrop = document.createElement("div");
     backdrop.className = isStandaloneNewTab
@@ -224,6 +432,24 @@
     fxCheck.style.marginRight = "8px";
     fxRow.appendChild(fxLabel);
 
+    const themeRow = document.createElement("div");
+    themeRow.className = "eb-setting-row";
+    const themeLabel = document.createElement("label");
+    themeLabel.textContent = "Tema tampilan";
+    const themeSelect = document.createElement("select");
+    themeSelect.className = "eb-select";
+    for (const [val, text] of [
+      ["auto", "Auto (Sistem)"],
+      ["light", "Terang (Light)"],
+      ["dark", "Gelap (Dark)"],
+    ]) {
+      const opt = document.createElement("option");
+      opt.value = val;
+      opt.textContent = text;
+      themeSelect.appendChild(opt);
+    }
+    themeRow.append(themeLabel, themeSelect);
+
     const bangSection = document.createElement("div");
     bangSection.className = "eb-bang-section";
     const bangTitle = document.createElement("div");
@@ -256,7 +482,7 @@
     const shortcutNote = document.createElement("div");
     shortcutNote.className = "eb-shortcut-note";
     shortcutNote.textContent =
-      "Agar Alt+D menggantikan Omnibox bawaan di Brave: hapus Alt+D dari 'Focus address bar' di Shortcuts sistem Brave, lalu set Alt+D untuk 'Open Current Tab Bar' di Shortcuts Ekstensi.";
+      "Tips Brave di Windows: gunakan Ctrl+L (lebih stabil, bebas konflik menu Alt) — hapus Ctrl+L dari 'Focus location' di Shortcuts sistem Brave, lalu set Ctrl+L untuk 'Open Current Tab Bar' di Shortcuts Ekstensi. Jika tetap memakai Alt+D, hapus Alt+D dari 'Focus location' terlebih dahulu.";
 
     const shortcutActions = document.createElement("div");
     shortcutActions.className = "eb-shortcut-actions";
@@ -285,7 +511,7 @@
     );
     shortcutNote.appendChild(shortcutActions);
 
-    settingsEl.append(ctrlTRow, blurRow, fxRow, bangSection, shortcutNote);
+    settingsEl.append(ctrlTRow, blurRow, fxRow, themeRow, bangSection, shortcutNote);
 
     const footer = document.createElement("div");
     footer.className = "eb-footer";
@@ -348,6 +574,10 @@
       ctrlTCheck.checked = Boolean(settings.interceptCtrlT);
       blurCheck.checked = Boolean(settings.backdropBlur);
       fxCheck.checked = settings.currencyRates !== false;
+      const activeTheme =
+        settings.theme === "light" || settings.theme === "dark" ? settings.theme : "auto";
+      themeSelect.value = activeTheme;
+      themeRoot.setAttribute("data-theme", activeTheme);
       renderCustomBangs();
       if (!isStandaloneNewTab) {
         backdrop.classList.toggle("is-blurred", Boolean(settings.backdropBlur));
@@ -391,17 +621,29 @@
       showToast("Pengaturan tersimpan");
     });
 
+    themeSelect.addEventListener("change", () => {
+      settings.theme = themeSelect.value;
+      applySettingsUI();
+      chrome.runtime.sendMessage({ type: "SAVE_SETTINGS", settings });
+      showToast("Tema tersimpan");
+    });
+
     bangAddBtn.addEventListener("click", () => {
       const trig = bangTrigInput.value.replace(/^!/, "").trim().toLowerCase();
-      const tpl = bangTplInput.value.trim();
+      const rawTpl = bangTplInput.value.trim();
       const name = bangNameInput.value.trim() || trig.toUpperCase();
-      if (!trig || !tpl) {
+      if (!trig || !rawTpl) {
         showToast("Isi alias dan URL %s");
+        return;
+      }
+      const validTpl = normalizeBangUrlTemplate(rawTpl);
+      if (!validTpl) {
+        showToast("URL harus berupa http(s):// yang valid");
         return;
       }
       const next = Array.isArray(settings.customBangs) ? [...settings.customBangs] : [];
       const existingIdx = next.findIndex((b) => b.trigger === trig);
-      const entry = { trigger: trig, name, urlTemplate: tpl.includes("%s") ? tpl : `${tpl}%s` };
+      const entry = { trigger: trig, name, urlTemplate: validTpl };
       if (existingIdx >= 0) next[existingIdx] = entry;
       else next.push(entry);
       settings.customBangs = next;
@@ -413,10 +655,15 @@
       showToast(`Bang !${trig} disimpan`);
     });
 
+    function setSettingsOpen(openState) {
+      settingsEl.hidden = !openState;
+      modal.classList.toggle("is-settings-open", openState);
+      gearBtn.setAttribute("aria-expanded", String(openState));
+    }
+
     gearBtn.addEventListener("click", () => {
       const nextOpen = settingsEl.hidden;
-      settingsEl.hidden = !nextOpen;
-      gearBtn.setAttribute("aria-expanded", String(nextOpen));
+      setSettingsOpen(nextOpen);
       input.focus();
     });
 
@@ -455,15 +702,21 @@
           swatch.className = "eb-color-swatch";
           swatch.style.background = item.swatchColor;
           iconWrap.appendChild(swatch);
+        } else if (item.icon) {
+          const cls = item.icon.startsWith("brand-") ? "eb-brand-icon" : "eb-fallback-icon";
+          iconWrap.appendChild(createSvgIcon(item.icon, cls));
+        } else if ((item.type === "bang" || item.type === "bang-hint") && item.iconUrl) {
+          const img = document.createElement("img");
+          img.className = "eb-favicon";
+          img.src = getFaviconUrl(item.iconUrl);
+          img.alt = "";
+          img.addEventListener("error", () => {
+            img.replaceWith(createSvgIcon("bang"));
+          });
+          iconWrap.appendChild(img);
         } else if (item.type === "search") {
           iconWrap.appendChild(createSvgIcon("search"));
-        } else if (item.type === "tool") {
-          iconWrap.appendChild(createSvgIcon(item.toolKind === "time" ? "clock" : "calc"));
-        } else if (item.type === "action" || item.type === "command-hint") {
-          iconWrap.appendChild(createSvgIcon("bolt"));
-        } else if (item.type === "bang" || item.type === "bang-hint") {
-          iconWrap.appendChild(createSvgIcon("bang"));
-        } else if (item.url) {
+        } else if (item.url && item.type !== "bang") {
           const img = document.createElement("img");
           img.className = "eb-favicon";
           img.src = getFaviconUrl(item.url);
@@ -478,7 +731,18 @@
             star.className = "eb-star-badge";
             star.textContent = "★";
             iconWrap.appendChild(star);
+          } else if (item.isClosedTab) {
+            const closedBadge = document.createElement("span");
+            closedBadge.className = "eb-closed-badge";
+            closedBadge.textContent = "↺";
+            iconWrap.appendChild(closedBadge);
           }
+        } else if (item.type === "tool") {
+          iconWrap.appendChild(createSvgIcon(item.toolKind === "time" ? "clock" : "calc"));
+        } else if (item.type === "action" || item.type === "command-hint") {
+          iconWrap.appendChild(createSvgIcon("bolt"));
+        } else if (item.type === "bang" || item.type === "bang-hint") {
+          iconWrap.appendChild(createSvgIcon("bang"));
         } else {
           iconWrap.appendChild(createSvgIcon("globe"));
         }
@@ -547,6 +811,10 @@
         li.addEventListener("mousemove", () => {
           selectInitialActive = false;
           if (selectedIndex !== idx) {
+            if (previewedUrl !== null && input.value === previewedUrl) {
+              input.value = typedQuery;
+              previewedUrl = null;
+            }
             selectedIndex = idx;
             updateSelectionOnly();
           }
@@ -684,7 +952,8 @@
         const shortVal = val.length > 24 ? `${val.slice(0, 23)}…` : val;
         showToast(`Tersalin: ${shortVal}`);
         if (!isStandaloneNewTab) {
-          setTimeout(() => onClose({ navigating: false }), 420);
+          clearTimeout(closeTimer);
+          closeTimer = setTimeout(() => onClose({ navigating: false }), 420);
         }
         return true;
       }
@@ -696,8 +965,22 @@
           targetUrl: chosen.targetUrl,
           disposition: effectiveDisposition,
         });
-        if (res?.toast && !res?.ok) {
+        if (!res?.ok) {
+          if (res?.toast) showToast(res.toast);
+          return true;
+        }
+        if (res?.toast) {
           showToast(res.toast);
+          if (isStandaloneNewTab) {
+            input.value = "";
+            typedQuery = "";
+            previewedUrl = null;
+            selectInitialActive = false;
+            void refreshQuery(false);
+          } else {
+            clearTimeout(closeTimer);
+            closeTimer = setTimeout(() => onClose({ navigating: false }), 420);
+          }
           return true;
         }
         onClose({ navigating: true });
@@ -781,16 +1064,13 @@
       onClose({ navigating: true });
     }
 
+    function isDeletableHistoryItem(item) {
+      return Boolean(item?.url && item.visitCount > 0 && !NON_DELETABLE_TYPES.has(item.type));
+    }
+
     async function deleteSelectedHistory() {
       const chosen = items[selectedIndex];
-      if (
-        !chosen?.url ||
-        ["search", "url", "tool", "action", "bang", "bang-hint", "command-hint", "closed-tab"].includes(
-          chosen.type
-        )
-      ) {
-        return;
-      }
+      if (!isDeletableHistoryItem(chosen)) return;
 
       const res = await chrome.runtime.sendMessage({
         type: "DELETE_HISTORY_URL",
@@ -820,66 +1100,97 @@
       }
     });
 
+    input.addEventListener("mousedown", () => {
+      selectInitialActive = false;
+    });
+
+    function handleKeyDown(e) {
+      e.stopPropagation();
+
+      const innerTarget = e.composedPath?.()[0] || e.target;
+
+      if (e.key === "Escape") {
+        e.preventDefault();
+        if (!settingsEl.hidden) {
+          setSettingsOpen(false);
+          input.focus({ preventScroll: true });
+          return;
+        }
+        onClose({ cancelled: true });
+        return;
+      }
+
+      if (!settingsEl.hidden && settingsEl.contains(innerTarget)) {
+        if (e.key === "Enter" && innerTarget?.classList?.contains("eb-bang-input")) {
+          e.preventDefault();
+          bangAddBtn.click();
+        }
+        return;
+      }
+
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        selectInitialActive = false;
+        if (!e.altKey) return;
+        e.preventDefault();
+        if (innerTarget !== input) return;
+        const start = input.selectionStart ?? input.value.length;
+        const end = input.selectionEnd ?? input.value.length;
+        const isLeft = e.key === "ArrowLeft";
+        let nextPos = isLeft ? start : end;
+        if (start === end) {
+          nextPos = isLeft ? Math.max(0, start - 1) : Math.min(input.value.length, end + 1);
+        }
+        input.setSelectionRange(nextPos, nextPos);
+        return;
+      }
+
+      if (e.key === "ArrowDown" || (e.key === "Tab" && !e.shiftKey)) {
+        if (items.length > 0) {
+          e.preventDefault();
+          selectInitialActive = false;
+          selectedIndex = (selectedIndex + 1) % items.length;
+          updateSelectionOnly();
+          previewSelectionInInput();
+        }
+        return;
+      }
+
+      if (e.key === "ArrowUp" || (e.key === "Tab" && e.shiftKey)) {
+        if (items.length > 0) {
+          e.preventDefault();
+          selectInitialActive = false;
+          selectedIndex =
+            selectedIndex <= 0 ? items.length - 1 : (selectedIndex - 1) % items.length;
+          updateSelectionOnly();
+          previewSelectionInInput();
+        }
+        return;
+      }
+
+      if (e.shiftKey && (e.key === "Delete" || e.key === "Backspace")) {
+        if (isDeletableHistoryItem(items[selectedIndex])) {
+          e.preventDefault();
+          deleteSelectedHistory();
+          return;
+        }
+      }
+
+      if (e.key === "Enter") {
+        e.preventDefault();
+        executeSelection(e.altKey || e.ctrlKey || e.metaKey);
+      }
+    }
+
+    backdrop.addEventListener("keydown", handleKeyDown, true);
+
+    backdrop.addEventListener("keypress", (e) => e.stopPropagation(), true);
     backdrop.addEventListener(
-      "keydown",
+      "keyup",
       (e) => {
-        // Prevent host webpage shortcuts (e.g. YouTube 'f', 't', 'c', 'k', '0-9') from firing
-        e.stopPropagation();
-
-        if (e.key === "Escape") {
-          e.preventDefault();
-          if (!settingsEl.hidden) {
-            settingsEl.hidden = true;
-            gearBtn.setAttribute("aria-expanded", "false");
-            return;
-          }
-          onClose({ cancelled: true });
-          return;
-        }
-
-        if (e.key === "ArrowDown" || (e.key === "Tab" && !e.shiftKey)) {
-          if (items.length > 0) {
-            e.preventDefault();
-            selectInitialActive = false;
-            selectedIndex = (selectedIndex + 1) % items.length;
-            updateSelectionOnly();
-            previewSelectionInInput();
-          }
-          return;
-        }
-
-        if (e.key === "ArrowUp" || (e.key === "Tab" && e.shiftKey)) {
-          if (items.length > 0) {
-            e.preventDefault();
-            selectInitialActive = false;
-            selectedIndex =
-              selectedIndex <= 0 ? items.length - 1 : (selectedIndex - 1) % items.length;
-            updateSelectionOnly();
-            previewSelectionInInput();
-          }
-          return;
-        }
-
-        if (e.shiftKey && (e.key === "Delete" || e.key === "Backspace")) {
-          const chosen = items[selectedIndex];
-          if (chosen?.url && chosen.type !== "search" && chosen.type !== "url") {
-            e.preventDefault();
-            deleteSelectedHistory();
-            return;
-          }
-        }
-
-        if (e.key === "Enter") {
-          e.preventDefault();
-          executeSelection(e.altKey || e.ctrlKey || e.metaKey);
-        }
+        if (!MODIFIER_KEYS.has(e.key)) e.stopPropagation();
       },
       true
     );
-
-    for (const evtName of ["keyup", "keypress"]) {
-      backdrop.addEventListener(evtName, (e) => e.stopPropagation(), true);
-    }
 
     function open({
       nextDisposition = defaultDisposition,
@@ -887,6 +1198,7 @@
       selectInitial = false,
     } = {}) {
       clearTimeout(debounceTimer);
+      clearTimeout(closeTimer);
       ++requestCounter;
 
       items = [];
@@ -901,8 +1213,7 @@
       selectInitialActive = Boolean(selectInitial && initialValue);
       initialUrlSnapshot = initialValue;
 
-      settingsEl.hidden = true;
-      gearBtn.setAttribute("aria-expanded", "false");
+      setSettingsOpen(false);
       applySettingsUI();
       backdrop.hidden = false;
 
@@ -913,7 +1224,7 @@
       }
 
       requestAnimationFrame(() => {
-        if (isVisible() && document.activeElement !== input) {
+        if (isVisible() && input.getRootNode().activeElement !== input) {
           input.focus({ preventScroll: true });
         }
       });
@@ -923,6 +1234,7 @@
 
     function hide() {
       clearTimeout(debounceTimer);
+      clearTimeout(closeTimer);
       ++requestCounter;
       previewedUrl = null;
       backdrop.hidden = true;
@@ -947,7 +1259,7 @@
       });
     }
 
-    return { open, hide, isVisible, focusInput, input };
+    return { open, hide, isVisible, focusInput, handleKeyDown, input };
   }
 
   global.ExternalBarUI = { mountExternalBar };

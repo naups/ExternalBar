@@ -1,5 +1,5 @@
 // core/tools.js
-// Pure CSP-safe tools engine for ExternalBar v1.2:
+// Pure CSP-safe tools engine for ExternalBar:
 // Math calculator, Color parser/converter, Unit & Currency converter,
 // Quick Actions (>) palette, Custom Search Bangs (!), and Dev micro-tools.
 
@@ -272,6 +272,7 @@ export function evaluateMath(rawInput = "") {
   return {
     type: "tool",
     toolKind: "math",
+    icon: "calc",
     keepOpenAndReplace: true,
     copyValue,
     title: `= ${copyValue}`,
@@ -635,6 +636,7 @@ export function evaluateConversion(rawInput = "", currencyRates = null) {
     return {
       type: "tool",
       toolKind: "unit",
+      icon: "convert",
       copyValue,
       title: `= ${copyValue} °${toT}`,
       displayUrl: `${amount} °${fromT} → °${toT} · Enter untuk salin`,
@@ -656,6 +658,7 @@ export function evaluateConversion(rawInput = "", currencyRates = null) {
         return {
           type: "tool",
           toolKind: "unit",
+          icon: "convert",
           copyValue,
           title: `= ${copyValue} ${m[3]}`,
           displayUrl: `${amount} ${m[2]} → ${m[3]} · Enter untuk salin`,
@@ -686,6 +689,7 @@ export function evaluateConversion(rawInput = "", currencyRates = null) {
       return {
         type: "tool",
         toolKind: "currency",
+        icon: "currency",
         copyValue,
         title: `= ${formatted} ${toCode}`,
         displayUrl: `${amount} ${fromCode} → ${toCode} · Rates by ExchangeRate-API`,
@@ -731,6 +735,7 @@ export function evaluateInlineDevTool(rawInput = "") {
   return {
     type: "tool",
     toolKind: "time",
+    icon: "clock",
     copyValue: iso,
     title: iso,
     displayUrl: `Unix (${trimmed.length === 10 ? "sec" : "ms"}): ${dt.toLocaleString()}`,
@@ -747,7 +752,13 @@ export function evaluateCommandPalette(rawInput = "", context = {}) {
 
   const cmdText = trimmed.slice(1).trim();
   const activeTab = context.activeTab || null;
-  const activeUrl = activeTab?.url || "";
+  const rawActiveUrl = activeTab?.url || "";
+  const isInternalBlank =
+    !rawActiveUrl ||
+    /^(?:(?:chrome|brave|edge|vivaldi):\/\/(?:newtab|blank|startpage)|about:(?:blank|newtab)|chrome-extension:\/\/)/i.test(
+      rawActiveUrl
+    );
+  const activeUrl = isInternalBlank ? "" : rawActiveUrl;
   const activeTitle = activeTab?.title || activeUrl;
   const isBookmarked = Boolean(context.isBookmarked);
 
@@ -758,6 +769,7 @@ export function evaluateCommandPalette(rawInput = "", context = {}) {
       {
         type: "tool",
         toolKind: "base64",
+        icon: "code",
         copyValue: out,
         title: out,
         displayUrl: "Base64 Encoded · Enter untuk salin",
@@ -774,6 +786,7 @@ export function evaluateCommandPalette(rawInput = "", context = {}) {
         {
           type: "tool",
           toolKind: "base64",
+          icon: "code",
           copyValue: out,
           title: out,
           displayUrl: "Base64 Decoded · Enter untuk salin",
@@ -784,6 +797,7 @@ export function evaluateCommandPalette(rawInput = "", context = {}) {
       return [
         {
           type: "command-hint",
+          icon: "code",
           fillText: `>b64d ${b64Dec[1]}`,
           title: "Base64 tidak valid",
           displayUrl: "Periksa kembali string Base64 Anda",
@@ -800,6 +814,7 @@ export function evaluateCommandPalette(rawInput = "", context = {}) {
       {
         type: "tool",
         toolKind: "url",
+        icon: "link",
         copyValue: out,
         title: out,
         displayUrl: "URL Encoded · Enter untuk salin",
@@ -816,6 +831,7 @@ export function evaluateCommandPalette(rawInput = "", context = {}) {
         {
           type: "tool",
           toolKind: "url",
+          icon: "link",
           copyValue: out,
           title: out,
           displayUrl: "URL Decoded · Enter untuk salin",
@@ -826,6 +842,7 @@ export function evaluateCommandPalette(rawInput = "", context = {}) {
       return [
         {
           type: "command-hint",
+          icon: "link",
           fillText: `>urld ${urlDec[1]}`,
           title: "Format URL encoding tidak valid",
           displayUrl: "Periksa kembali karakter %XX pada teks",
@@ -841,6 +858,7 @@ export function evaluateCommandPalette(rawInput = "", context = {}) {
       {
         type: "tool",
         toolKind: "uuid",
+        icon: "fingerprint",
         copyValue: id,
         title: id,
         displayUrl: "UUID v4 baru · Enter untuk salin",
@@ -857,6 +875,7 @@ export function evaluateCommandPalette(rawInput = "", context = {}) {
       {
         type: "tool",
         toolKind: "time",
+        icon: "clock",
         copyValue: String(nowSec),
         title: String(nowSec),
         displayUrl: "Unix Timestamp (detik) · Enter untuk salin",
@@ -865,6 +884,7 @@ export function evaluateCommandPalette(rawInput = "", context = {}) {
       {
         type: "tool",
         toolKind: "time",
+        icon: "clock",
         copyValue: String(nowMs),
         title: String(nowMs),
         displayUrl: "Unix Timestamp (milidetik) · Enter untuk salin",
@@ -873,6 +893,7 @@ export function evaluateCommandPalette(rawInput = "", context = {}) {
       {
         type: "tool",
         toolKind: "time",
+        icon: "clock",
         copyValue: iso,
         title: iso,
         displayUrl: "ISO 8601 UTC · Enter untuk salin",
@@ -888,6 +909,7 @@ export function evaluateCommandPalette(rawInput = "", context = {}) {
       id: "color",
       keywords: "color picker eyedropper hex rgb ambil warna",
       type: "action",
+      icon: "eyedropper",
       clientAction: "EYEDROPPER",
       title: "Color Picker (Eyedropper)",
       displayUrl: "Ambil warna dari layar ke clipboard",
@@ -897,6 +919,7 @@ export function evaluateCommandPalette(rawInput = "", context = {}) {
       id: "mute",
       keywords: "mute unmute audio sound suara tab",
       type: "action",
+      icon: activeTab?.mutedInfo?.muted ? "volume-on" : "volume-off",
       actionId: "TOGGLE_MUTE",
       title: activeTab?.mutedInfo?.muted ? "Unmute Tab Ini" : "Mute Tab Ini",
       displayUrl: "Bisukan atau nyalakan suara tab aktif",
@@ -906,6 +929,7 @@ export function evaluateCommandPalette(rawInput = "", context = {}) {
       id: "pin",
       keywords: "pin unpin tab sematkan",
       type: "action",
+      icon: "pin",
       actionId: "TOGGLE_PIN",
       title: activeTab?.pinned ? "Unpin Tab Ini" : "Pin Tab Ini",
       displayUrl: "Sematkan atau lepas sematan tab aktif",
@@ -915,6 +939,7 @@ export function evaluateCommandPalette(rawInput = "", context = {}) {
       id: "dup",
       keywords: "dup duplicate gandakan salin tab",
       type: "action",
+      icon: "duplicate",
       actionId: "DUPLICATE_TAB",
       title: "Duplicate Tab Ini",
       displayUrl: "Buka salinan tab aktif di sebelah",
@@ -924,6 +949,7 @@ export function evaluateCommandPalette(rawInput = "", context = {}) {
       id: "reopen",
       keywords: "reopen undo closed tab restore kembalikan",
       type: "action",
+      icon: "undo",
       actionId: "REOPEN_TAB",
       title: "Reopen Closed Tab",
       displayUrl: "Pulihkan tab yang terakhir ditutup",
@@ -936,6 +962,7 @@ export function evaluateCommandPalette(rawInput = "", context = {}) {
             keywords: "copy url link salin alamat",
             type: "tool",
             toolKind: "copy",
+            icon: "copy",
             copyValue: activeUrl,
             title: "Copy URL Tab Aktif",
             displayUrl: activeUrl,
@@ -946,6 +973,7 @@ export function evaluateCommandPalette(rawInput = "", context = {}) {
             keywords: "copymd markdown copy link md",
             type: "tool",
             toolKind: "copy",
+            icon: "markdown",
             copyValue: `[${activeTitle}](${activeUrl})`,
             title: "Copy Link sebagai Markdown",
             displayUrl: `[${activeTitle}](${activeUrl})`,
@@ -955,6 +983,7 @@ export function evaluateCommandPalette(rawInput = "", context = {}) {
             id: "bookmark",
             keywords: "bookmark star simpan favorit",
             type: "action",
+            icon: isBookmarked ? "bookmark-filled" : "bookmark",
             actionId: "TOGGLE_BOOKMARK",
             title: isBookmarked ? "Hapus Bookmark Halaman Ini" : "Bookmark Halaman Ini",
             displayUrl: activeUrl,
@@ -964,6 +993,7 @@ export function evaluateCommandPalette(rawInput = "", context = {}) {
             id: "incognito",
             keywords: "incognito private window rahasia",
             type: "action",
+            icon: "incognito",
             actionId: "OPEN_INCOGNITO",
             title: "Buka URL Ini di Jendela Private / Incognito",
             displayUrl: activeUrl,
@@ -975,6 +1005,7 @@ export function evaluateCommandPalette(rawInput = "", context = {}) {
       id: "reload",
       keywords: "reload refresh hard cache muat ulang",
       type: "action",
+      icon: "refresh",
       actionId: "HARD_RELOAD",
       title: "Hard Reload Tab (Bypass Cache)",
       displayUrl: "Muat ulang halaman tanpa cache",
@@ -984,6 +1015,7 @@ export function evaluateCommandPalette(rawInput = "", context = {}) {
       id: "close",
       keywords: "close tutup tab",
       type: "action",
+      icon: "close",
       actionId: "CLOSE_TAB",
       title: "Tutup Tab Ini",
       displayUrl: "Menutup tab yang sedang aktif",
@@ -993,6 +1025,7 @@ export function evaluateCommandPalette(rawInput = "", context = {}) {
       id: "close-others",
       keywords: "close others tutup semua tab lain",
       type: "action",
+      icon: "close-others",
       actionId: "CLOSE_OTHER_TABS",
       title: "Tutup Semua Tab Lain di Jendela Ini",
       displayUrl: "Pertahankan tab aktif & tab yang di-pin",
@@ -1003,6 +1036,7 @@ export function evaluateCommandPalette(rawInput = "", context = {}) {
       keywords: "uuid guid random id",
       type: "tool",
       toolKind: "uuid",
+      icon: "fingerprint",
       copyValue: uuidVal,
       title: `UUID: ${uuidVal}`,
       displayUrl: "Generate & salin UUID v4",
@@ -1013,6 +1047,7 @@ export function evaluateCommandPalette(rawInput = "", context = {}) {
       keywords: "now ts timestamp unix waktu tanggal",
       type: "tool",
       toolKind: "time",
+      icon: "clock",
       copyValue: nowSecVal,
       title: nowSecVal,
       displayUrl: `Unix Timestamp · ${new Date().toISOString()}`,
@@ -1022,6 +1057,7 @@ export function evaluateCommandPalette(rawInput = "", context = {}) {
       id: "b64",
       keywords: "b64 base64 encode",
       type: "command-hint",
+      icon: "code",
       fillText: ">b64 ",
       title: ">b64 <teks> — Base64 Encode",
       displayUrl: "Ubah teks menjadi Base64",
@@ -1031,6 +1067,7 @@ export function evaluateCommandPalette(rawInput = "", context = {}) {
       id: "b64d",
       keywords: "b64d base64 decode",
       type: "command-hint",
+      icon: "code",
       fillText: ">b64d ",
       title: ">b64d <kode> — Base64 Decode",
       displayUrl: "Terjemahkan Base64 ke teks",
@@ -1040,6 +1077,7 @@ export function evaluateCommandPalette(rawInput = "", context = {}) {
       id: "url",
       keywords: "url encode uri",
       type: "command-hint",
+      icon: "link",
       fillText: ">url ",
       title: ">url <teks> — URL Encode",
       displayUrl: "Encode teks untuk parameter URL",
@@ -1049,6 +1087,7 @@ export function evaluateCommandPalette(rawInput = "", context = {}) {
       id: "urld",
       keywords: "urld url decode uri",
       type: "command-hint",
+      icon: "link",
       fillText: ">urld ",
       title: ">urld <teks> — URL Decode",
       displayUrl: "Decode parameter URL menjadi teks",
@@ -1058,6 +1097,7 @@ export function evaluateCommandPalette(rawInput = "", context = {}) {
       id: "downloads",
       keywords: "downloads unduhan",
       type: "action",
+      icon: "download",
       actionId: "OPEN_INTERNAL_URL",
       targetUrl: "chrome://downloads",
       title: "Buka Downloads",
@@ -1068,6 +1108,7 @@ export function evaluateCommandPalette(rawInput = "", context = {}) {
       id: "extensions",
       keywords: "extensions ekstensi addons",
       type: "action",
+      icon: "puzzle",
       actionId: "OPEN_INTERNAL_URL",
       targetUrl: "chrome://extensions",
       title: "Buka Extensions",
@@ -1078,6 +1119,7 @@ export function evaluateCommandPalette(rawInput = "", context = {}) {
       id: "shortcuts",
       keywords: "shortcuts keybindings pintasan keyboard",
       type: "action",
+      icon: "keyboard",
       actionId: "OPEN_INTERNAL_URL",
       targetUrl: "chrome://extensions/shortcuts",
       title: "Buka Extension Shortcuts",
@@ -1088,6 +1130,7 @@ export function evaluateCommandPalette(rawInput = "", context = {}) {
       id: "history",
       keywords: "history riwayat",
       type: "action",
+      icon: "history",
       actionId: "OPEN_INTERNAL_URL",
       targetUrl: "chrome://history",
       title: "Buka History",
@@ -1098,6 +1141,7 @@ export function evaluateCommandPalette(rawInput = "", context = {}) {
       id: "settings",
       keywords: "settings pengaturan preferensi",
       type: "action",
+      icon: "settings",
       actionId: "OPEN_INTERNAL_URL",
       targetUrl: "chrome://settings",
       title: "Buka Settings",
@@ -1116,23 +1160,109 @@ export function evaluateCommandPalette(rawInput = "", context = {}) {
 
 // ---------- Custom Search Bangs (!) ----------
 
+function extractOriginUrl(urlTemplate = "") {
+  try {
+    return new URL(String(urlTemplate).replace(/%s/g, "q")).origin + "/";
+  } catch {
+    return "";
+  }
+}
+
 export const DEFAULT_BANGS = [
-  { trigger: "yt", name: "YouTube", urlTemplate: "https://www.youtube.com/results?search_query=%s" },
-  { trigger: "gh", name: "GitHub", urlTemplate: "https://github.com/search?q=%s" },
-  { trigger: "w", name: "Wikipedia", urlTemplate: "https://en.wikipedia.org/wiki/Special:Search?search=%s" },
-  { trigger: "wid", name: "Wikipedia ID", urlTemplate: "https://id.wikipedia.org/wiki/Special:Search?search=%s" },
-  { trigger: "rd", name: "Reddit", urlTemplate: "https://www.reddit.com/search/?q=%s" },
-  { trigger: "g", name: "Google", urlTemplate: "https://www.google.com/search?q=%s" },
-  { trigger: "mdn", name: "MDN Web Docs", urlTemplate: "https://developer.mozilla.org/en-US/search?q=%s" },
-  { trigger: "npm", name: "npm", urlTemplate: "https://www.npmjs.com/search?q=%s" },
-  { trigger: "maps", name: "Google Maps", urlTemplate: "https://www.google.com/maps/search/%s" },
-  { trigger: "tr", name: "Google Translate", urlTemplate: "https://translate.google.com/?sl=auto&tl=id&text=%s" },
+  {
+    trigger: "yt",
+    name: "YouTube",
+    icon: "brand-yt",
+    urlTemplate: "https://www.youtube.com/results?search_query=%s",
+  },
+  {
+    trigger: "gh",
+    name: "GitHub",
+    icon: "brand-gh",
+    urlTemplate: "https://github.com/search?q=%s",
+  },
+  {
+    trigger: "w",
+    name: "Wikipedia",
+    icon: "brand-wiki",
+    urlTemplate: "https://en.wikipedia.org/wiki/Special:Search?search=%s",
+  },
+  {
+    trigger: "wid",
+    name: "Wikipedia ID",
+    icon: "brand-wiki",
+    urlTemplate: "https://id.wikipedia.org/wiki/Special:Search?search=%s",
+  },
+  {
+    trigger: "rd",
+    name: "Reddit",
+    icon: "brand-reddit",
+    urlTemplate: "https://www.reddit.com/search/?q=%s",
+  },
+  {
+    trigger: "g",
+    name: "Google",
+    icon: "brand-google",
+    urlTemplate: "https://www.google.com/search?q=%s",
+  },
+  {
+    trigger: "mdn",
+    name: "MDN Web Docs",
+    icon: "brand-mdn",
+    urlTemplate: "https://developer.mozilla.org/en-US/search?q=%s",
+  },
+  {
+    trigger: "npm",
+    name: "npm",
+    icon: "brand-npm",
+    urlTemplate: "https://www.npmjs.com/search?q=%s",
+  },
+  {
+    trigger: "maps",
+    name: "Google Maps",
+    icon: "brand-maps",
+    urlTemplate: "https://www.google.com/maps/search/%s",
+  },
+  {
+    trigger: "tr",
+    name: "Google Translate",
+    icon: "brand-translate",
+    urlTemplate: "https://translate.google.com/?sl=auto&tl=id&text=%s",
+  },
 ];
+
+export function normalizeBangTemplate(rawTemplate = "") {
+  const trimmed = String(rawTemplate || "").trim();
+  if (!trimmed || /\s/.test(trimmed)) return null;
+
+  let candidate = trimmed;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(candidate)) {
+    if (!/^https?:\/\//i.test(candidate)) return null;
+  } else {
+    candidate = `https://${candidate}`;
+  }
+
+  const finalTpl = candidate.includes("%s") ? candidate : `${candidate}%s`;
+  try {
+    const parsed = new URL(finalTpl.replace(/%s/g, "q"));
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    if (!parsed.hostname || (!parsed.hostname.includes(".") && parsed.hostname !== "localhost")) {
+      return null;
+    }
+    return finalTpl;
+  } catch {
+    return null;
+  }
+}
 
 export function mergeBangs(customBangs = []) {
   const byTrigger = new Map();
   for (const b of DEFAULT_BANGS) {
-    byTrigger.set(b.trigger.toLowerCase(), { ...b, trigger: b.trigger.toLowerCase() });
+    byTrigger.set(b.trigger.toLowerCase(), {
+      ...b,
+      trigger: b.trigger.toLowerCase(),
+      iconUrl: extractOriginUrl(b.urlTemplate),
+    });
   }
   if (Array.isArray(customBangs)) {
     for (const cb of customBangs) {
@@ -1140,12 +1270,14 @@ export function mergeBangs(customBangs = []) {
         .replace(/^!/, "")
         .trim()
         .toLowerCase();
-      const tpl = String(cb?.urlTemplate || "").trim();
-      if (!trig || !tpl) continue;
+      const finalTpl = normalizeBangTemplate(cb?.urlTemplate);
+      if (!trig || !finalTpl) continue;
       byTrigger.set(trig, {
         trigger: trig,
         name: String(cb.name || trig.toUpperCase()).trim(),
-        urlTemplate: tpl.includes("%s") ? tpl : `${tpl}%s`,
+        urlTemplate: finalTpl,
+        icon: cb.icon || "",
+        iconUrl: extractOriginUrl(finalTpl),
       });
     }
   }
@@ -1167,6 +1299,8 @@ export function evaluateBang(rawInput = "", customBangs = []) {
       return [
         {
           type: "bang",
+          icon: bang.icon || "",
+          iconUrl: bang.iconUrl || extractOriginUrl(bang.urlTemplate),
           url: targetUrl,
           title: `Search ${bang.name}: "${term}"`,
           displayUrl: targetUrl.replace(/^https?:\/\/(www\.)?/i, ""),
@@ -1185,6 +1319,8 @@ export function evaluateBang(rawInput = "", customBangs = []) {
 
   return filtered.map((b) => ({
     type: "bang-hint",
+    icon: b.icon || "",
+    iconUrl: b.iconUrl || extractOriginUrl(b.urlTemplate),
     fillText: `!${b.trigger} `,
     title: `!${b.trigger} — ${b.name}`,
     displayUrl: b.urlTemplate,

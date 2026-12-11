@@ -1,6 +1,12 @@
-# ExternalBar v1.2
+# ExternalBar v1.3.0
 
 Ekstensi **Manifest V3** (Chrome, Brave, Edge, Vivaldi) yang mengubah perilaku Omnibox dan New Tab bawaan Chromium menjadi gaya **Zen Browser / Firefox AwesomeBar / Arc Command Bar**.
+
+## Pembaruan v1.3.0
+- **Stabilitas Keyboard & Navigasi**: Guard `Alt+ArrowLeft/Right` mencegah Back/Forward saat modifier `Alt` ter-latch, pelepasan `keyup` modifier tidak ditelan, pembersihan overlay otomatis pada `pagehide`/`pageshow` (anti-beku BFCache), isolasi capture-phase penuh di `window`, serta isolasi keyboard di form Custom Bang Settings (`Tab`/`Enter` bekerja normal di dalam form).
+- **Performa SQLite FTS & Kurs Non-Blocking**: Panggilan `chrome.history.search` dilewati saat seluruh history sudah termuat di memori RAM (`< 1000` entri) dan di-cache secara LRU untuk history besar — memangkas lonjakan latensi 130–295 ms saat mengetik cepat. Kurs FX kini memakai *stale-while-revalidate* non-blocking dengan deduplikasi request.
+- **Keamanan & Polish UI**: Normalisasi + validasi protokol `http(s)://` pada Custom Bang, layout Settings drawer responsif anti-terpotong pada viewport kecil, pilihan **Tema Manual** (`Auto / Terang / Gelap`), sinkronisasi preview URL saat hover mouse, toast sukses untuk Quick Actions (`>mute`, `>pin`, `>bookmark`), penyaringan URL internal pada New Tab & `>reopen`, serta pengecualian tab aktif sendiri pada mode overlay `Ctrl+T`.
+- **Ikon Khusus Fitur & Brand Bangs**: Seluruh aksi cepat (`>`), kalkulator, konverter unit/FX, micro-tools dev, tab baru ditutup (`↺`), dan seluruh Search Bangs (`!gh`, `!yt`, `!w`, `!rd`, `!g`, `!mdn`, `!npm`, `!maps`, `!tr`, serta favicon otomatis untuk bang kustom) memiliki ikon vektor/brand tersendiri.
 
 ## Pembaruan v1.2
 - **Kalkulator Math Lokal (0ms, CSP-Safe)**: Mendukung `+ - * / ^ %`, persen (`150 + 10%`, `20% of 500`), serta fungsi ilmiah dasar (`sqrt`, `pow`, `sin`, `cos`, `tan`, `log`, `ln`, `pi`, `e`). Menekan `Enter` menyalin hasil sekaligus mengganti input dengan angka hasil agar bisa langsung lanjut menghitung.
@@ -25,7 +31,8 @@ Ekstensi **Manifest V3** (Chrome, Brave, Edge, Vivaldi) yang mengubah perilaku O
 2. Aktifkan **Developer mode** di pojok kanan atas.
 3. Klik **Load unpacked** lalu pilih folder `ExternalBar` ini.
 
-## Mengaktifkan Shortcut `Alt+D` Murni di Brave (Sekali Saja — 10 Detik)
-Secara bawaan Chromium mengunci `Alt+D` ke Omnibox atas. Di Brave Anda dapat memindahkannya penuh ke ExternalBar:
-1. Buka `brave://settings/system/shortcuts`, cari **Focus address bar**, lalu klik ikon hapus pada `Alt + D` (biarkan `Ctrl + L` atau `F6` sebagai cadangan jika perlu).
-2. Buka `brave://extensions/shortcuts`, cari **ExternalBar → Open ExternalBar for Current Tab**, lalu tekan `Alt + D`.
+## Mengaktifkan Shortcut Current Tab Bar di Brave (Sekali Saja — 10 Detik)
+Di Windows, **`Ctrl+L`** adalah pilihan paling stabil (bebas konflik menu bar `Alt` Windows):
+1. Buka `brave://settings/system/shortcuts`, cari **Focus location**, lalu hapus **`Ctrl + L`** (biarkan `F6` atau `Alt + D` sebagai cadangan Omnibox bawaan).
+2. Buka `brave://extensions/shortcuts`, cari **ExternalBar → Open ExternalBar for Current Tab**, lalu tekan **`Ctrl + L`**.
+3. Jika tetap ingin memakai **`Alt + D`**, pastikan **`Alt + D`** dihapus terlebih dahulu dari **Focus location** di `brave://settings/system/shortcuts`. Untuk **`Ctrl + T`**, kosongkan shortcut *Open New Tab Bar* di `brave://extensions/shortcuts` agar Zen Mode (`interceptCtrlT`) bekerja tunggal tanpa bentrok.
