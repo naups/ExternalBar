@@ -174,4 +174,4 @@ import {
   assert.ok(newTabCmds.some((c) => c.id === "mute"));
 }
 
-console.log("ALL ExternalBar v1.3.0 tools tests PASSED!");
+console.log("ALL ExternalBar v1.3.1 tools tests PASSED!");

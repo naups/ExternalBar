@@ -10,6 +10,8 @@
   let barInstance = null;
   let cssPromise = null;
   let previousFocusedElement = null;
+  let focusGuardActive = false;
+  let reclaimingFocus = false;
 
   function getCssText() {
     if (!cssPromise) {
@@ -28,6 +30,29 @@
     );
   } else {
     void getCssText();
+  }
+
+  function closeOverlay({ restoreFocus = true } = {}) {
+    focusGuardActive = false;
+    barInstance?.hide();
+    if (
+      restoreFocus &&
+      previousFocusedElement &&
+      typeof previousFocusedElement.focus === "function" &&
+      document.contains(previousFocusedElement)
+    ) {
+      previousFocusedElement.focus({ preventScroll: true });
+    }
+  }
+
+  function reclaimFocus() {
+    if (reclaimingFocus || !barInstance?.isVisible()) return;
+    reclaimingFocus = true;
+    try {
+      barInstance.focusInput();
+    } finally {
+      reclaimingFocus = false;
+    }
   }
 
   async function ensureMounted() {
@@ -54,38 +79,52 @@
       container: rootWrap,
       isStandaloneNewTab: false,
       defaultDisposition: "NEW_TAB",
-      onClose: () => {
-        barInstance.hide();
-        if (
-          previousFocusedElement &&
-          typeof previousFocusedElement.focus === "function" &&
-          document.contains(previousFocusedElement)
-        ) {
-          previousFocusedElement.focus({ preventScroll: true });
-        }
-      },
+      onClose: () => closeOverlay({ restoreFocus: true }),
     });
     barInstance.hide();
     return barInstance;
   }
 
   async function showOverlay({ disposition = "NEW_TAB", prefillCurrentUrl = false } = {}) {
-    const bar = await ensureMounted();
-    if (!bar.isVisible()) {
-      previousFocusedElement = document.activeElement;
+    focusGuardActive = true;
+    try {
+      const bar = await ensureMounted();
+      if (!bar.isVisible()) {
+        previousFocusedElement = document.activeElement;
+      }
+      window.focus();
+      const initialValue = prefillCurrentUrl ? window.location.href : "";
+      bar.open({
+        nextDisposition: disposition,
+        initialValue,
+        selectInitial: prefillCurrentUrl,
+      });
+    } finally {
+      focusGuardActive = false;
     }
-    const initialValue = prefillCurrentUrl ? window.location.href : "";
-    bar.open({
-      nextDisposition: disposition,
-      initialValue,
-      selectInitial: prefillCurrentUrl,
-    });
   }
 
   const MODIFIER_KEYS = new Set(["Alt", "Control", "Shift", "Meta"]);
 
-  // Capture-phase guard at document_start: handles Alt+D fallback and blocks both
-  // capture- and bubble-phase webpage listeners while ExternalBar is visible.
+  // Capture-phase focus shield at document_start: prevents website focus-traps
+  // (Radix/MUI/modals/window.onfocus) from stealing focus back while ExternalBar is open.
+  for (const evtName of ["focus", "focusin", "blur", "focusout"]) {
+    window.addEventListener(
+      evtName,
+      (e) => {
+        if (!focusGuardActive && !barInstance?.isVisible()) return;
+        const inHost = Boolean(hostEl && e.composedPath().includes(hostEl));
+        e.stopImmediatePropagation();
+        if ((evtName === "focus" || evtName === "focusin") && !inHost && barInstance?.isVisible()) {
+          reclaimFocus();
+        }
+      },
+      true
+    );
+  }
+
+  // Capture-phase keyboard guard at document_start: handles Alt+D fallback, blocks both
+  // capture- and bubble-phase webpage listeners, and routes stray input into ExternalBar.
   window.addEventListener(
     "keydown",
     (e) => {
@@ -94,27 +133,41 @@
         e.stopImmediatePropagation();
         if (e.repeat) return;
         if (barInstance?.isVisible()) {
-          barInstance.hide();
+          closeOverlay({ restoreFocus: true });
         } else {
           showOverlay({ disposition: "CURRENT_TAB", prefillCurrentUrl: true });
         }
         return;
       }
 
-      if (barInstance?.isVisible() && hostEl && e.composedPath().includes(hostEl)) {
+      if (!barInstance?.isVisible()) return;
+      const inHost = Boolean(hostEl && e.composedPath().includes(hostEl));
+      if (inHost) {
         barInstance.handleKeyDown(e);
-        e.stopImmediatePropagation();
+      } else {
+        reclaimFocus();
+        if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          e.preventDefault();
+          barInstance.insertText(e.key);
+        } else {
+          barInstance.handleKeyDown(e);
+        }
       }
+      e.stopImmediatePropagation();
     },
     true
   );
 
-  for (const evtName of ["keypress", "keyup"]) {
+  for (const evtName of ["keypress", "keyup", "beforeinput"]) {
     window.addEventListener(
       evtName,
       (e) => {
-        if (!barInstance?.isVisible() || !hostEl || !e.composedPath().includes(hostEl)) return;
+        if (!barInstance?.isVisible()) return;
         if (evtName === "keyup" && MODIFIER_KEYS.has(e.key)) return;
+        const inHost = Boolean(hostEl && e.composedPath().includes(hostEl));
+        if (!inHost && (evtName === "keypress" || evtName === "beforeinput")) {
+          e.preventDefault();
+        }
         e.stopImmediatePropagation();
       },
       true
@@ -122,11 +175,11 @@
   }
 
   window.addEventListener("pagehide", () => {
-    barInstance?.hide();
+    closeOverlay({ restoreFocus: false });
   });
 
   window.addEventListener("pageshow", (e) => {
-    if (e.persisted) barInstance?.hide();
+    if (e.persisted) closeOverlay({ restoreFocus: false });
   });
 
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
@@ -137,7 +190,7 @@
     if (msg?.type === "SHOW_EXTERNAL_BAR") {
       const prefillCurrentUrl = msg.disposition === "CURRENT_TAB";
       if (barInstance?.isVisible() && msg.toggleIfOpen) {
-        barInstance.hide();
+        closeOverlay({ restoreFocus: true });
         sendResponse({ ok: true, closed: true });
         return false;
       }

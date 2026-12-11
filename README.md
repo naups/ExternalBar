@@ -1,6 +1,9 @@
-# ExternalBar v1.3.0
+# ExternalBar v1.3.1
 
 Ekstensi **Manifest V3** (Chrome, Brave, Edge, Vivaldi) yang mengubah perilaku Omnibox dan New Tab bawaan Chromium menjadi gaya **Zen Browser / Firefox AwesomeBar / Arc Command Bar**.
+
+## Pembaruan v1.3.1
+- **Anti Focus-Stealing pada Textbox & Modal Website**: Overlay in-page kini dirender dalam native Top-Layer `<dialog>.showModal()` disertai capture-phase focus & keyboard shield (`focus`/`focusin`/`blur`/`focusout`/`beforeinput` di `document_start`) serta `window.focus()`, sehingga mengetik di kotak email, modal Focus-Trap (Radix/MUI/React), native `<dialog>.showModal()`, `window.onfocus`, maupun cross-origin `<iframe>` tidak lagi mencuri input saat ExternalBar dibuka.
 
 ## Pembaruan v1.3.0
 - **Stabilitas Keyboard & Navigasi**: Guard `Alt+ArrowLeft/Right` mencegah Back/Forward saat modifier `Alt` ter-latch, pelepasan `keyup` modifier tidak ditelan, pembersihan overlay otomatis pada `pagehide`/`pageshow` (anti-beku BFCache), isolasi capture-phase penuh di `window`, serta isolasi keyboard di form Custom Bang Settings (`Tab`/`Enter` bekerja normal di dalam form).

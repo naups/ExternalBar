@@ -349,10 +349,24 @@
     };
     const themeRoot = container.closest?.(".eb-root") || container;
 
-    const backdrop = document.createElement("div");
+    const isDialogBackdrop = !isStandaloneNewTab;
+    const backdrop = document.createElement(isDialogBackdrop ? "dialog" : "div");
     backdrop.className = isStandaloneNewTab
       ? "eb-backdrop is-newtab-page"
       : "eb-backdrop is-blurred";
+    if (isDialogBackdrop) {
+      backdrop.addEventListener("cancel", (e) => e.preventDefault());
+    }
+
+    function setBackdropVisible(visible) {
+      backdrop.hidden = !visible;
+      if (!isDialogBackdrop) return;
+      if (visible && backdrop.isConnected && !backdrop.open) {
+        backdrop.showModal();
+      } else if (!visible && backdrop.open) {
+        backdrop.close();
+      }
+    }
 
     const modal = document.createElement("div");
     modal.className = "eb-modal";
@@ -900,12 +914,12 @@
           return true;
         }
         const wasStandalone = isStandaloneNewTab;
-        if (!wasStandalone) backdrop.hidden = true;
+        if (!wasStandalone) setBackdropVisible(false);
         try {
           const picker = new window.EyeDropper();
           const { sRGBHex } = await picker.open();
           await copyToClipboard(sRGBHex);
-          backdrop.hidden = false;
+          setBackdropVisible(true);
           input.value = sRGBHex;
           typedQuery = sRGBHex;
           previewedUrl = null;
@@ -915,7 +929,7 @@
           showToast(`Tersalin: ${sRGBHex}`);
           void refreshQuery(false);
         } catch (err) {
-          backdrop.hidden = false;
+          setBackdropVisible(true);
           input.focus({ preventScroll: true });
           if (err?.name !== "AbortError") {
             showToast("Gagal membuka Eyedropper di halaman ini");
@@ -1215,7 +1229,7 @@
 
       setSettingsOpen(false);
       applySettingsUI();
-      backdrop.hidden = false;
+      setBackdropVisible(true);
 
       input.value = initialValue;
       input.focus({ preventScroll: true });
@@ -1226,6 +1240,9 @@
       requestAnimationFrame(() => {
         if (isVisible() && input.getRootNode().activeElement !== input) {
           input.focus({ preventScroll: true });
+          if (selectInitialActive) {
+            input.select();
+          }
         }
       });
 
@@ -1237,7 +1254,7 @@
       clearTimeout(closeTimer);
       ++requestCounter;
       previewedUrl = null;
-      backdrop.hidden = true;
+      setBackdropVisible(false);
     }
 
     function isVisible() {
@@ -1246,6 +1263,14 @@
 
     function focusInput() {
       input.focus({ preventScroll: true });
+    }
+
+    function insertText(text) {
+      input.focus({ preventScroll: true });
+      const start = input.selectionStart ?? input.value.length;
+      const end = input.selectionEnd ?? input.value.length;
+      input.setRangeText(text, start, end, "end");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
     }
 
     applySettingsUI();
@@ -1259,7 +1284,7 @@
       });
     }
 
-    return { open, hide, isVisible, focusInput, handleKeyDown, input };
+    return { open, hide, isVisible, focusInput, handleKeyDown, insertText, input };
   }
 
   global.ExternalBarUI = { mountExternalBar };
