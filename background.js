@@ -21,7 +21,7 @@ import {
 
 const DEFAULT_SETTINGS = {
   interceptCtrlT: true,
-  backdropBlur: true,
+  backdropBlur: false,
   currencyRates: true,
   theme: "auto",
   customBangs: [],

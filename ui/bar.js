@@ -376,7 +376,7 @@
     let closeTimer = null;
     let settings = {
       interceptCtrlT: true,
-      backdropBlur: true,
+      backdropBlur: false,
       currencyRates: true,
       theme: "auto",
       customBangs: [],
@@ -387,7 +387,7 @@
     const backdrop = document.createElement(isDialogBackdrop ? "dialog" : "div");
     backdrop.className = isStandaloneNewTab
       ? "eb-backdrop is-newtab-page"
-      : "eb-backdrop is-blurred";
+      : "eb-backdrop is-clear";
     if (isDialogBackdrop) {
       backdrop.addEventListener("cancel", (e) => e.preventDefault());
     }

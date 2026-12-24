@@ -1,6 +1,10 @@
-# ExternalBar v1.3.1
+# ExternalBar v1.3.2
 
 Ekstensi **Manifest V3** (Chrome, Brave, Edge, Vivaldi) yang mengubah perilaku Omnibox dan New Tab bawaan Chromium menjadi gaya **Zen Browser / Firefox AwesomeBar / Arc Command Bar**.
+
+## Pembaruan v1.3.2
+- **Default `backdropBlur: false` (Heavy-Workload Friendly)**: Overlay kini non-blur secara bawaan untuk mengurangi beban GPU compositor; efek kaca tetap dapat diaktifkan dari menu `⚙️` dan mengikuti `prefers-reduced-transparency` serta `prefers-reduced-motion`.
+- **Audit Hardening & Performa**: Perbaikan ReDoS `rgb`/`hsl`, batas rekursi/panjang `evaluateMath`, lone-surrogate `URIError`, `use_dynamic_url: true` + `chrome.runtime.getURL("_favicon/")`, fallback `copyToClipboard()` dalam modal `<dialog>`, guard IME (`isComposing`/`229`), lazy CSS & non-HTML bailout, deduplikasi in-flight cache + epoch guard, `history.onVisitRemoved`, `windows.onRemoved`, guard `tabs.onCreated`/`onUpdated`/`onActivated`, allowlist + cooldown FX, eviksi parsial `urlMetaCache`, optimasi hot-loop `rankCandidates`, serta `DocumentFragment`/event delegation pada list hasil.
 
 ## Pembaruan v1.3.1
 - **Anti Focus-Stealing pada Textbox & Modal Website**: Overlay in-page kini dirender dalam native Top-Layer `<dialog>.showModal()` disertai capture-phase focus & keyboard shield (`focus`/`focusin`/`blur`/`focusout`/`beforeinput` di `document_start`) serta `window.focus()`, sehingga mengetik di kotak email, modal Focus-Trap (Radix/MUI/React), native `<dialog>.showModal()`, `window.onfocus`, maupun cross-origin `<iframe>` tidak lagi mencuri input saat ExternalBar dibuka.
