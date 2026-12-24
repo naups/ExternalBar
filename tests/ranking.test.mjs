@@ -406,4 +406,56 @@ const history = [
   }
 }
 
+// 14. v1.3.1 audit fixes: urlMetaCache > 4000 without full wipe, >2KB URL skip, and canonical entry.urls
+{
+  const manyHistory = [];
+  for (let i = 0; i < 4200; i++) {
+    manyHistory.push({
+      title: `Page ${i}`,
+      url: `https://site-${i}.example.test/item/${i}`,
+      visitCount: 2,
+      lastVisitTime: NOW - i * 1000,
+    });
+  }
+  const res1 = rankCandidates({ rawQuery: "site-10", bookmarks, tabs, history: manyHistory, now: NOW });
+  assert.ok(res1.items.some((i) => i.url === "https://site-10.example.test/item/10"));
+  // Timing guard: crossing 4000 URLs should stay fast without thrashing clear()
+  const t0 = performance.now();
+  const res2 = rankCandidates({ rawQuery: "site-4199", bookmarks, tabs, history: manyHistory, now: NOW });
+  const elapsed = performance.now() - t0;
+  assert.ok(res2.items.some((i) => i.url === "https://site-4199.example.test/item/4199"));
+  assert.ok(elapsed < 200, `Expected >4000 URL ranking without cache wipe cliff to stay fast, got ${elapsed.toFixed(1)}ms`);
+
+  // >2KB data URL must still return a valid result without throwing or bloating cache
+  const giantDataUrl = `data:text/plain;base64,${"A".repeat(3000)}`;
+  const giantRes = rankCandidates({
+    rawQuery: "giant",
+    bookmarks: [],
+    tabs: [],
+    history: [{ title: "Giant Entry", url: giantDataUrl, visitCount: 3, lastVisitTime: NOW }],
+    now: NOW,
+  });
+  assert.ok(giantRes.items.some((i) => i.title === "Giant Entry"));
+
+  // Merged canonical siblings must be tracked in entry.urls for DELETE_HISTORY_URL
+  const siblingHistory = [
+    { title: "Example Docs", url: "https://example.com/", visitCount: 3, lastVisitTime: NOW - 1000 },
+    { title: "Example Docs", url: "https://www.example.com/", visitCount: 5, lastVisitTime: NOW },
+    { title: "Example Docs", url: "http://example.com/", visitCount: 1, lastVisitTime: NOW - 2000 },
+  ];
+  const sibRes = rankCandidates({
+    rawQuery: "example docs",
+    bookmarks: [],
+    tabs: [],
+    history: siblingHistory,
+    now: NOW,
+  });
+  const mergedEntry = sibRes.items.find((i) => i.host === "example.com");
+  assert.ok(mergedEntry, "Canonical sibling entry should appear in results");
+  assert.deepEqual(
+    mergedEntry.urls.sort(),
+    ["http://example.com/", "https://example.com/", "https://www.example.com/"]
+  );
+}
+
 console.log("ALL ExternalBar v1.3.1 tests & manifest checks PASSED!");

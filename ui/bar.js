@@ -11,7 +11,19 @@
     bangs: "! Bangs",
   };
 
-  async function copyToClipboard(text) {
+  const MAX_FAILED_FAVICONS = 500;
+  const failedFavicons = new Set();
+
+  function markFaviconFailed(src) {
+    if (!src) return;
+    if (failedFavicons.size >= MAX_FAILED_FAVICONS) {
+      const oldest = failedFavicons.values().next().value;
+      if (oldest !== undefined) failedFavicons.delete(oldest);
+    }
+    failedFavicons.add(src);
+  }
+
+  async function copyToClipboard(text, container = document.body) {
     const val = String(text ?? "");
     try {
       await navigator.clipboard.writeText(val);
@@ -22,7 +34,8 @@
         ta.value = val;
         ta.style.position = "fixed";
         ta.style.opacity = "0";
-        document.body.appendChild(ta);
+        const target = container?.isConnected ? container : document.body;
+        target.appendChild(ta);
         ta.select();
         const ok = document.execCommand("copy");
         ta.remove();
@@ -35,7 +48,7 @@
 
   function getFaviconUrl(pageUrl) {
     try {
-      const u = new URL(`chrome-extension://${chrome.runtime.id}/_favicon/`);
+      const u = new URL(chrome.runtime.getURL("_favicon/"));
       u.searchParams.set("pageUrl", pageUrl);
       u.searchParams.set("size", "32");
       return u.toString();
@@ -304,12 +317,27 @@
     const trimmed = String(raw || "").trim();
     if (!trimmed || /\s/.test(trimmed)) return null;
     let candidate = trimmed;
-    if (/^[a-z][a-z0-9+.-]*:/i.test(candidate)) {
-      if (!/^https?:\/\//i.test(candidate)) return null;
+    if (/^https?:\/\//i.test(candidate)) {
+      // Keep explicit http(s) scheme
+    } else if (/^[a-z][a-z0-9+.-]*:\/\//i.test(candidate)) {
+      return null;
+    } else if (/^(?:localhost|\d{1,3}(?:\.\d{1,3}){3})(?::\d{1,5})?(?:[/?#]|$)/i.test(candidate)) {
+      candidate = `http://${candidate}`;
+    } else if (/^[a-z0-9-]+(?:\.[a-z0-9-]+)+:\d{1,5}(?:[/?#]|$)/i.test(candidate)) {
+      candidate = `https://${candidate}`;
+    } else if (/^[a-z][a-z0-9+.-]*:/i.test(candidate)) {
+      return null;
     } else {
       candidate = `https://${candidate}`;
     }
-    const finalTpl = candidate.includes("%s") ? candidate : `${candidate}%s`;
+    let finalTpl;
+    if (candidate.includes("%s")) {
+      finalTpl = candidate;
+    } else if (/^https?:\/\/[^/?#]+$/i.test(candidate)) {
+      finalTpl = `${candidate}/%s`;
+    } else {
+      finalTpl = `${candidate}%s`;
+    }
     try {
       const parsed = new URL(finalTpl.replace(/%s/g, "q"));
       if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
@@ -337,6 +365,12 @@
     let initialUrlSnapshot = "";
     let selectedIndex = -1;
     let requestCounter = 0;
+    let executing = false;
+    let execGen = 0;
+    let settingsLoaded = false;
+    let settingsDirty = false;
+    let bangsDirty = true;
+    const localOverrides = new Set();
     let debounceTimer = null;
     let toastTimer = null;
     let closeTimer = null;
@@ -501,18 +535,30 @@
     const shortcutActions = document.createElement("div");
     shortcutActions.className = "eb-shortcut-actions";
 
+    function getCopyContainer() {
+      return isDialogBackdrop && backdrop.open ? backdrop : document.body;
+    }
+
+    function saveSettingsPatch(patch) {
+      if (!settingsLoaded) {
+        for (const key of Object.keys(patch)) localOverrides.add(key);
+      }
+      try {
+        const res = chrome.runtime.sendMessage({ type: "SAVE_SETTINGS", settings: patch });
+        if (res && typeof res.catch === "function") res.catch(() => {});
+      } catch {
+        // Ignore invalidated extension context
+      }
+    }
+
     const makeCopyBtn = (label, urlToCopy) => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "eb-mini-btn";
       btn.textContent = label;
       btn.addEventListener("click", async () => {
-        try {
-          await navigator.clipboard.writeText(urlToCopy);
-          showToast(`Tersalin: ${urlToCopy}`);
-        } catch {
-          showToast(urlToCopy);
-        }
+        const ok = await copyToClipboard(urlToCopy, getCopyContainer());
+        showToast(ok ? `Tersalin: ${urlToCopy}` : urlToCopy);
       });
       return btn;
     };
@@ -554,6 +600,7 @@
     }
 
     function renderCustomBangs() {
+      bangsDirty = false;
       bangListEl.textContent = "";
       const list = Array.isArray(settings.customBangs) ? settings.customBangs : [];
       if (!list.length) {
@@ -575,8 +622,9 @@
         del.title = "Hapus Bang";
         del.addEventListener("click", () => {
           settings.customBangs = settings.customBangs.filter((_, i) => i !== idx);
+          bangsDirty = true;
           renderCustomBangs();
-          chrome.runtime.sendMessage({ type: "SAVE_SETTINGS", settings });
+          saveSettingsPatch({ customBangs: settings.customBangs });
           showToast("Bang dihapus");
         });
         chip.appendChild(del);
@@ -584,19 +632,7 @@
       });
     }
 
-    function applySettingsUI() {
-      ctrlTCheck.checked = Boolean(settings.interceptCtrlT);
-      blurCheck.checked = Boolean(settings.backdropBlur);
-      fxCheck.checked = settings.currencyRates !== false;
-      const activeTheme =
-        settings.theme === "light" || settings.theme === "dark" ? settings.theme : "auto";
-      themeSelect.value = activeTheme;
-      themeRoot.setAttribute("data-theme", activeTheme);
-      renderCustomBangs();
-      if (!isStandaloneNewTab) {
-        backdrop.classList.toggle("is-blurred", Boolean(settings.backdropBlur));
-        backdrop.classList.toggle("is-clear", !settings.backdropBlur);
-      }
+    function updateModeTag() {
       modeTag.textContent = isStandaloneNewTab
         ? "New Tab"
         : disposition === "CURRENT_TAB"
@@ -604,41 +640,72 @@
           : "New Tab";
     }
 
+    function applySettingsUI() {
+      settingsDirty = false;
+      ctrlTCheck.checked = Boolean(settings.interceptCtrlT);
+      blurCheck.checked = Boolean(settings.backdropBlur);
+      fxCheck.checked = settings.currencyRates !== false;
+      const activeTheme =
+        settings.theme === "light" || settings.theme === "dark" ? settings.theme : "auto";
+      themeSelect.value = activeTheme;
+      themeRoot.setAttribute("data-theme", activeTheme);
+      if (!settingsEl.hidden && bangsDirty) {
+        renderCustomBangs();
+      }
+      if (!isStandaloneNewTab) {
+        backdrop.classList.toggle("is-blurred", Boolean(settings.backdropBlur));
+        backdrop.classList.toggle("is-clear", !settings.backdropBlur);
+      }
+      updateModeTag();
+    }
+
     async function loadSettings() {
       try {
         const res = await chrome.runtime.sendMessage({ type: "GET_SETTINGS" });
         if (res?.settings) {
-          settings = { ...settings, ...res.settings };
-          applySettingsUI();
+          const merged = { ...settings, ...res.settings };
+          for (const key of localOverrides) {
+            merged[key] = settings[key];
+          }
+          settings = merged;
+          bangsDirty = true;
         }
       } catch {
-        applySettingsUI();
+        // Ignore invalidated extension context
+      } finally {
+        settingsLoaded = true;
+        localOverrides.clear();
+        if (isVisible()) {
+          applySettingsUI();
+        } else {
+          settingsDirty = true;
+        }
       }
     }
 
     ctrlTCheck.addEventListener("change", () => {
       settings.interceptCtrlT = ctrlTCheck.checked;
-      chrome.runtime.sendMessage({ type: "SAVE_SETTINGS", settings });
+      saveSettingsPatch({ interceptCtrlT: ctrlTCheck.checked });
       showToast("Pengaturan tersimpan");
     });
 
     blurCheck.addEventListener("change", () => {
       settings.backdropBlur = blurCheck.checked;
       applySettingsUI();
-      chrome.runtime.sendMessage({ type: "SAVE_SETTINGS", settings });
+      saveSettingsPatch({ backdropBlur: blurCheck.checked });
       showToast("Pengaturan tersimpan");
     });
 
     fxCheck.addEventListener("change", () => {
       settings.currencyRates = fxCheck.checked;
-      chrome.runtime.sendMessage({ type: "SAVE_SETTINGS", settings });
+      saveSettingsPatch({ currencyRates: fxCheck.checked });
       showToast("Pengaturan tersimpan");
     });
 
     themeSelect.addEventListener("change", () => {
       settings.theme = themeSelect.value;
       applySettingsUI();
-      chrome.runtime.sendMessage({ type: "SAVE_SETTINGS", settings });
+      saveSettingsPatch({ theme: themeSelect.value });
       showToast("Tema tersimpan");
     });
 
@@ -648,6 +715,10 @@
       const name = bangNameInput.value.trim() || trig.toUpperCase();
       if (!trig || !rawTpl) {
         showToast("Isi alias dan URL %s");
+        return;
+      }
+      if (!/^[a-z0-9_-]+$/i.test(trig)) {
+        showToast("Alias hanya boleh huruf, angka, _ atau -");
         return;
       }
       const validTpl = normalizeBangUrlTemplate(rawTpl);
@@ -661,11 +732,12 @@
       if (existingIdx >= 0) next[existingIdx] = entry;
       else next.push(entry);
       settings.customBangs = next;
+      bangsDirty = true;
       bangTrigInput.value = "";
       bangNameInput.value = "";
       bangTplInput.value = "";
-      renderCustomBangs();
-      chrome.runtime.sendMessage({ type: "SAVE_SETTINGS", settings });
+      if (!settingsEl.hidden) renderCustomBangs();
+      saveSettingsPatch({ customBangs: settings.customBangs });
       showToast(`Bang !${trig} disimpan`);
     });
 
@@ -673,6 +745,9 @@
       settingsEl.hidden = !openState;
       modal.classList.toggle("is-settings-open", openState);
       gearBtn.setAttribute("aria-expanded", String(openState));
+      if (openState && bangsDirty) {
+        renderCustomBangs();
+      }
     }
 
     gearBtn.addEventListener("click", () => {
@@ -702,9 +777,12 @@
       }
       emptyEl.hidden = true;
 
+      const frag = document.createDocumentFragment();
+
       items.forEach((item, idx) => {
         const li = document.createElement("li");
         li.className = "eb-item" + (idx === selectedIndex ? " is-selected" : "");
+        li.dataset.index = String(idx);
         li.setAttribute("role", "option");
         li.setAttribute("aria-selected", String(idx === selectedIndex));
 
@@ -720,25 +798,47 @@
           const cls = item.icon.startsWith("brand-") ? "eb-brand-icon" : "eb-fallback-icon";
           iconWrap.appendChild(createSvgIcon(item.icon, cls));
         } else if ((item.type === "bang" || item.type === "bang-hint") && item.iconUrl) {
-          const img = document.createElement("img");
-          img.className = "eb-favicon";
-          img.src = getFaviconUrl(item.iconUrl);
-          img.alt = "";
-          img.addEventListener("error", () => {
-            img.replaceWith(createSvgIcon("bang"));
-          });
-          iconWrap.appendChild(img);
+          const faviconSrc = getFaviconUrl(item.iconUrl);
+          if (faviconSrc && !failedFavicons.has(faviconSrc)) {
+            const img = document.createElement("img");
+            img.className = "eb-favicon";
+            img.decoding = "async";
+            img.src = faviconSrc;
+            img.alt = "";
+            img.addEventListener(
+              "error",
+              () => {
+                markFaviconFailed(faviconSrc);
+                img.replaceWith(createSvgIcon("bang"));
+              },
+              { once: true }
+            );
+            iconWrap.appendChild(img);
+          } else {
+            iconWrap.appendChild(createSvgIcon("bang"));
+          }
         } else if (item.type === "search") {
           iconWrap.appendChild(createSvgIcon("search"));
         } else if (item.url && item.type !== "bang") {
-          const img = document.createElement("img");
-          img.className = "eb-favicon";
-          img.src = getFaviconUrl(item.url);
-          img.alt = "";
-          img.addEventListener("error", () => {
-            img.replaceWith(createSvgIcon("globe"));
-          });
-          iconWrap.appendChild(img);
+          const faviconSrc = getFaviconUrl(item.url);
+          if (faviconSrc && !failedFavicons.has(faviconSrc)) {
+            const img = document.createElement("img");
+            img.className = "eb-favicon";
+            img.decoding = "async";
+            img.src = faviconSrc;
+            img.alt = "";
+            img.addEventListener(
+              "error",
+              () => {
+                markFaviconFailed(faviconSrc);
+                img.replaceWith(createSvgIcon("globe"));
+              },
+              { once: true }
+            );
+            iconWrap.appendChild(img);
+          } else {
+            iconWrap.appendChild(createSvgIcon("globe"));
+          }
 
           if (item.isBookmark) {
             const star = document.createElement("span");
@@ -821,37 +921,50 @@
         }
 
         li.append(iconWrap, mainText, rightMeta);
-
-        li.addEventListener("mousemove", () => {
-          selectInitialActive = false;
-          if (selectedIndex !== idx) {
-            if (previewedUrl !== null && input.value === previewedUrl) {
-              input.value = typedQuery;
-              previewedUrl = null;
-            }
-            selectedIndex = idx;
-            updateSelectionOnly();
-          }
-        });
-
-        li.addEventListener("click", (e) => {
-          e.preventDefault();
-          selectedIndex = idx;
-          executeSelection(e.altKey || e.ctrlKey || e.metaKey, { forceItemIndex: idx });
-        });
-
-        listEl.appendChild(li);
+        frag.appendChild(li);
       });
+
+      listEl.appendChild(frag);
     }
 
-    function updateSelectionOnly() {
+    listEl.addEventListener("mousemove", (e) => {
+      const li = e.target.closest?.("li.eb-item");
+      if (!li || !listEl.contains(li)) return;
+      const idx = Number(li.dataset.index);
+      if (!Number.isInteger(idx) || idx < 0 || idx >= items.length) return;
+      selectInitialActive = false;
+      const prevIdx = selectedIndex;
+      if (prevIdx !== idx) {
+        if (previewedUrl !== null && input.value === previewedUrl) {
+          input.value = typedQuery;
+          previewedUrl = null;
+        }
+        selectedIndex = idx;
+        updateSelectionOnly(prevIdx, idx, { shouldScroll: false });
+      }
+    });
+
+    listEl.addEventListener("click", (e) => {
+      const li = e.target.closest?.("li.eb-item");
+      if (!li || !listEl.contains(li)) return;
+      const idx = Number(li.dataset.index);
+      if (!Number.isInteger(idx) || idx < 0 || idx >= items.length) return;
+      e.preventDefault();
+      selectedIndex = idx;
+      executeSelection(e.altKey || e.ctrlKey || e.metaKey, { forceItemIndex: idx });
+    });
+
+    function updateSelectionOnly(prevIdx, nextIdx, { shouldScroll = true } = {}) {
       const children = listEl.children;
-      for (let i = 0; i < children.length; i++) {
-        const active = i === selectedIndex;
-        children[i].classList.toggle("is-selected", active);
-        children[i].setAttribute("aria-selected", String(active));
-        if (active) {
-          children[i].scrollIntoView({ block: "nearest" });
+      if (prevIdx >= 0 && prevIdx !== nextIdx && children[prevIdx]) {
+        children[prevIdx].classList.remove("is-selected");
+        children[prevIdx].setAttribute("aria-selected", "false");
+      }
+      if (nextIdx >= 0 && children[nextIdx]) {
+        children[nextIdx].classList.add("is-selected");
+        children[nextIdx].setAttribute("aria-selected", "true");
+        if (shouldScroll) {
+          children[nextIdx].scrollIntoView({ block: "nearest" });
         }
       }
     }
@@ -918,7 +1031,7 @@
         try {
           const picker = new window.EyeDropper();
           const { sRGBHex } = await picker.open();
-          await copyToClipboard(sRGBHex);
+          await copyToClipboard(sRGBHex, getCopyContainer());
           setBackdropVisible(true);
           input.value = sRGBHex;
           typedQuery = sRGBHex;
@@ -951,7 +1064,7 @@
 
       if (chosen.type === "tool") {
         const val = String(chosen.copyValue ?? "");
-        await copyToClipboard(val);
+        await copyToClipboard(val, getCopyContainer());
         if (chosen.keepOpenAndReplace) {
           input.value = val;
           typedQuery = val;
@@ -973,12 +1086,18 @@
       }
 
       if (chosen.type === "action") {
-        const res = await chrome.runtime.sendMessage({
-          type: "EXECUTE_ACTION",
-          actionId: chosen.actionId,
-          targetUrl: chosen.targetUrl,
-          disposition: effectiveDisposition,
-        });
+        let res;
+        try {
+          res = await chrome.runtime.sendMessage({
+            type: "EXECUTE_ACTION",
+            actionId: chosen.actionId,
+            targetUrl: chosen.targetUrl,
+            disposition: effectiveDisposition,
+          });
+        } catch {
+          showToast("Gagal menjalankan perintah");
+          return true;
+        }
         if (!res?.ok) {
           if (res?.toast) showToast(res.toast);
           return true;
@@ -1005,77 +1124,100 @@
     }
 
     async function executeSelection(invertDisposition = false, { forceItemIndex = null } = {}) {
-      clearTimeout(debounceTimer);
-      ++requestCounter;
+      if (executing) return;
+      const myExec = ++execGen;
+      executing = true;
+      try {
+        clearTimeout(debounceTimer);
+        ++requestCounter;
 
-      const currentRaw = input.value;
-      const rawVal = currentRaw.trim();
-      const effectiveDisposition = invertDisposition
-        ? disposition === "CURRENT_TAB"
-          ? "NEW_TAB"
-          : "CURRENT_TAB"
-        : disposition;
+        const currentRaw = input.value;
+        const rawVal = currentRaw.trim();
+        const effectiveDisposition = invertDisposition
+          ? disposition === "CURRENT_TAB"
+            ? "NEW_TAB"
+            : "CURRENT_TAB"
+          : disposition;
 
-      const isPreviewMatch =
-        previewedUrl !== null &&
-        currentRaw === previewedUrl &&
-        selectedIndex >= 0 &&
-        items[selectedIndex]?.url === previewedUrl;
-      const isFresh = renderedQuery === currentRaw || isPreviewMatch;
+        const isPreviewMatch =
+          previewedUrl !== null &&
+          currentRaw === previewedUrl &&
+          selectedIndex >= 0 &&
+          items[selectedIndex]?.url === previewedUrl;
+        const isFresh = renderedQuery === currentRaw || isPreviewMatch;
 
-      let chosen = null;
-      if (forceItemIndex !== null && items[forceItemIndex]) {
-        chosen = items[forceItemIndex];
-      } else if (
-        !(selectInitialActive && currentRaw === initialUrlSnapshot && selectedIndex === -1) &&
-        isFresh &&
-        selectedIndex >= 0 &&
-        items[selectedIndex]
-      ) {
-        chosen = items[selectedIndex];
-      }
+        let chosen = null;
+        if (forceItemIndex !== null && items[forceItemIndex]) {
+          chosen = items[forceItemIndex];
+        } else if (
+          !(selectInitialActive && currentRaw === initialUrlSnapshot && selectedIndex === -1) &&
+          isFresh &&
+          selectedIndex >= 0 &&
+          items[selectedIndex]
+        ) {
+          chosen = items[selectedIndex];
+        }
 
-      if (chosen) {
-        const handled = await handleClientItem(chosen, effectiveDisposition);
-        if (handled) return;
+        if (chosen) {
+          const handled = await handleClientItem(chosen, effectiveDisposition);
+          if (handled || myExec !== execGen) return;
 
+          onClose({ navigating: true });
+          try {
+            await chrome.runtime.sendMessage({
+              type: "EXECUTE_ITEM",
+              item: chosen,
+              disposition: effectiveDisposition,
+              forceDuplicateTab: invertDisposition && chosen.isTab,
+              closeCallerTab:
+                isStandaloneNewTab && (chosen.isTab || chosen.isClosedTab) && !invertDisposition,
+            });
+          } catch {
+            // Ignore invalidated extension context / closed tab errors
+          }
+          return;
+        }
+
+        if (!rawVal) return;
+
+        if (selectInitialActive && currentRaw === initialUrlSnapshot && selectedIndex === -1) {
+          onClose({ navigating: true });
+          try {
+            await chrome.runtime.sendMessage({
+              type: "EXECUTE_RAW_INPUT",
+              rawInput: rawVal,
+              disposition: effectiveDisposition,
+            });
+          } catch {
+            // Ignore invalidated extension context / closed tab errors
+          }
+          return;
+        }
+
+        let res;
+        try {
+          res = await chrome.runtime.sendMessage({
+            type: "RESOLVE_AND_EXECUTE",
+            rawQuery: currentRaw,
+            disposition: effectiveDisposition,
+            isStandaloneNewTab,
+            forceDuplicateTab: invertDisposition,
+            closeCallerTab: isStandaloneNewTab && !invertDisposition,
+          });
+        } catch {
+          return;
+        }
+        if (myExec !== execGen) return;
+        if (res?.clientItem) {
+          await handleClientItem(res.clientItem, effectiveDisposition);
+          return;
+        }
         onClose({ navigating: true });
-        await chrome.runtime.sendMessage({
-          type: "EXECUTE_ITEM",
-          item: chosen,
-          disposition: effectiveDisposition,
-          forceDuplicateTab: invertDisposition && chosen.isTab,
-          closeCallerTab:
-            isStandaloneNewTab && (chosen.isTab || chosen.isClosedTab) && !invertDisposition,
-        });
-        return;
+      } finally {
+        if (myExec === execGen) {
+          executing = false;
+        }
       }
-
-      if (!rawVal) return;
-
-      if (selectInitialActive && currentRaw === initialUrlSnapshot && selectedIndex === -1) {
-        onClose({ navigating: true });
-        await chrome.runtime.sendMessage({
-          type: "EXECUTE_RAW_INPUT",
-          rawInput: rawVal,
-          disposition: effectiveDisposition,
-        });
-        return;
-      }
-
-      const res = await chrome.runtime.sendMessage({
-        type: "RESOLVE_AND_EXECUTE",
-        rawQuery: currentRaw,
-        disposition: effectiveDisposition,
-        isStandaloneNewTab,
-        forceDuplicateTab: invertDisposition,
-        closeCallerTab: isStandaloneNewTab && !invertDisposition,
-      });
-      if (res?.clientItem) {
-        await handleClientItem(res.clientItem, effectiveDisposition);
-        return;
-      }
-      onClose({ navigating: true });
     }
 
     function isDeletableHistoryItem(item) {
@@ -1086,10 +1228,18 @@
       const chosen = items[selectedIndex];
       if (!isDeletableHistoryItem(chosen)) return;
 
-      const res = await chrome.runtime.sendMessage({
-        type: "DELETE_HISTORY_URL",
-        url: chosen.url,
-      });
+      const urls =
+        Array.isArray(chosen.urls) && chosen.urls.length ? chosen.urls : [chosen.url];
+      let res;
+      try {
+        res = await chrome.runtime.sendMessage({
+          type: "DELETE_HISTORY_URL",
+          url: chosen.url,
+          urls,
+        });
+      } catch {
+        return;
+      }
       if (res?.ok) {
         if (previewedUrl !== null) {
           input.value = typedQuery;
@@ -1110,7 +1260,7 @@
       } else {
         debounceTimer = setTimeout(() => {
           void refreshQuery(false);
-        }, 16);
+        }, 32);
       }
     });
 
@@ -1119,6 +1269,7 @@
     });
 
     function handleKeyDown(e) {
+      if (e.isComposing || e.keyCode === 229) return;
       e.stopPropagation();
 
       const innerTarget = e.composedPath?.()[0] || e.target;
@@ -1162,9 +1313,10 @@
         if (items.length > 0) {
           e.preventDefault();
           selectInitialActive = false;
+          const prevIdx = selectedIndex;
           selectedIndex = (selectedIndex + 1) % items.length;
-          updateSelectionOnly();
           previewSelectionInInput();
+          updateSelectionOnly(prevIdx, selectedIndex);
         }
         return;
       }
@@ -1173,10 +1325,11 @@
         if (items.length > 0) {
           e.preventDefault();
           selectInitialActive = false;
+          const prevIdx = selectedIndex;
           selectedIndex =
             selectedIndex <= 0 ? items.length - 1 : (selectedIndex - 1) % items.length;
-          updateSelectionOnly();
           previewSelectionInInput();
+          updateSelectionOnly(prevIdx, selectedIndex);
         }
         return;
       }
@@ -1214,6 +1367,8 @@
       clearTimeout(debounceTimer);
       clearTimeout(closeTimer);
       ++requestCounter;
+      ++execGen;
+      executing = false;
 
       items = [];
       renderedQuery = null;
@@ -1228,7 +1383,11 @@
       initialUrlSnapshot = initialValue;
 
       setSettingsOpen(false);
-      applySettingsUI();
+      if (settingsDirty) {
+        applySettingsUI();
+      } else {
+        updateModeTag();
+      }
       setBackdropVisible(true);
 
       input.value = initialValue;
@@ -1253,12 +1412,19 @@
       clearTimeout(debounceTimer);
       clearTimeout(closeTimer);
       ++requestCounter;
+      ++execGen;
+      executing = false;
+      items = [];
+      renderedQuery = null;
+      selectedIndex = -1;
       previewedUrl = null;
+      listEl.textContent = "";
+      emptyEl.hidden = true;
       setBackdropVisible(false);
     }
 
     function isVisible() {
-      return !backdrop.hidden;
+      return !backdrop.hidden && backdrop.isConnected;
     }
 
     function focusInput() {
@@ -1279,7 +1445,12 @@
       chrome.storage.onChanged.addListener((changes, area) => {
         if (area === "local" && changes.settings?.newValue) {
           settings = { ...settings, ...changes.settings.newValue };
-          applySettingsUI();
+          bangsDirty = true;
+          if (isVisible()) {
+            applySettingsUI();
+          } else {
+            settingsDirty = true;
+          }
         }
       });
     }

@@ -34,14 +34,19 @@ const MATH_FUNCTIONS = {
 function tokenizeMath(input) {
   const tokens = [];
   let i = 0;
+  let hadSpace = false;
   const len = input.length;
 
   while (i < len) {
     const ch = input[i];
     if (/\s/.test(ch)) {
+      hadSpace = true;
       i++;
       continue;
     }
+
+    const spaceBefore = hadSpace;
+    hadSpace = false;
 
     if (/[0-9.]/.test(ch)) {
       let numStr = "";
@@ -54,7 +59,7 @@ function tokenizeMath(input) {
       if (numStr === ".") return null;
       const val = Number(numStr);
       if (!Number.isFinite(val)) return null;
-      tokens.push({ type: "num", value: val });
+      tokens.push({ type: "num", value: val, spaceBefore });
       continue;
     }
 
@@ -65,22 +70,22 @@ function tokenizeMath(input) {
       }
       const lower = id.toLowerCase();
       if (lower === "mod") {
-        tokens.push({ type: "op", value: "mod" });
+        tokens.push({ type: "op", value: "mod", spaceBefore });
       } else {
-        tokens.push({ type: "id", value: lower });
+        tokens.push({ type: "id", value: lower, spaceBefore });
       }
       continue;
     }
 
     if (ch === "*" && input[i + 1] === "*") {
-      tokens.push({ type: "op", value: "^" });
+      tokens.push({ type: "op", value: "^", spaceBefore });
       i += 2;
       continue;
     }
 
     if ("+-*/%^(),".includes(ch)) {
       const type = ch === "(" || ch === ")" || ch === "," ? ch : "op";
-      tokens.push({ type, value: ch });
+      tokens.push({ type, value: ch, spaceBefore });
       i++;
       continue;
     }
@@ -91,9 +96,12 @@ function tokenizeMath(input) {
   return tokens;
 }
 
+const MAX_MATH_INPUT_LEN = 256;
+const MAX_MATH_DEPTH = 64;
+
 export function evaluateMath(rawInput = "") {
   const trimmed = String(rawInput).trim();
-  if (!trimmed) return null;
+  if (!trimmed || trimmed.length > MAX_MATH_INPUT_LEN) return null;
 
   // Reject bare numbers, IP addresses, ISO dates, or bare constants
   if (/^[+-]?\d+(?:\.\d+)?$/.test(trimmed)) return null;
@@ -112,6 +120,7 @@ export function evaluateMath(rawInput = "") {
 
   let pos = 0;
   let opCount = 0;
+  let depth = 0;
   const peek = () => tokens[pos] || null;
   const consume = () => tokens[pos++];
 
@@ -166,8 +175,13 @@ export function evaluateMath(rawInput = "") {
     const base = parseUnary();
     if (!base) return null;
     if (peek()?.type === "op" && peek().value === "^") {
+      if (++depth > MAX_MATH_DEPTH) {
+        depth--;
+        return null;
+      }
       consume();
       const exp = parsePower();
+      depth--;
       if (!exp) return null;
       opCount++;
       return { value: Math.pow(base.value, exp.value), isPercent: false };
@@ -177,8 +191,13 @@ export function evaluateMath(rawInput = "") {
 
   function parseUnary() {
     if (peek()?.type === "op" && (peek().value === "+" || peek().value === "-")) {
+      if (++depth > MAX_MATH_DEPTH) {
+        depth--;
+        return null;
+      }
       const op = consume().value;
       const operand = parseUnary();
+      depth--;
       if (!operand) return null;
       if (op === "-") opCount++;
       return {
@@ -194,12 +213,27 @@ export function evaluateMath(rawInput = "") {
     if (!node) return null;
 
     while (peek()?.type === "op" && peek().value === "%") {
+      const cur = peek();
       const next = tokens[pos + 1];
+      const afterNext = tokens[pos + 2];
+      const looksLikeBinaryMod =
+        cur.spaceBefore &&
+        next?.type === "op" &&
+        (next.value === "+" || next.value === "-") &&
+        next.spaceBefore &&
+        Boolean(afterNext) &&
+        !afterNext.spaceBefore &&
+        (afterNext.type === "num" ||
+          afterNext.type === "id" ||
+          afterNext.type === "(" ||
+          (afterNext.type === "op" && (afterNext.value === "+" || afterNext.value === "-")));
       const isPostfix =
         !next ||
         next.type === ")" ||
         next.type === "," ||
-        (next.type === "op" && ["+", "-", "*", "/", "^"].includes(next.value));
+        (!looksLikeBinaryMod &&
+          next.type === "op" &&
+          ["+", "-", "*", "/", "^"].includes(next.value));
       if (!isPostfix) break;
       consume();
       opCount++;
@@ -218,8 +252,13 @@ export function evaluateMath(rawInput = "") {
     }
 
     if (tok.type === "(") {
+      if (++depth > MAX_MATH_DEPTH) {
+        depth--;
+        return null;
+      }
       consume();
       const inner = parseExpr();
+      depth--;
       if (!inner || peek()?.type !== ")") return null;
       consume();
       return { value: inner.value, isPercent: inner.isPercent };
@@ -230,12 +269,19 @@ export function evaluateMath(rawInput = "") {
       if (peek()?.type === "(") {
         const spec = MATH_FUNCTIONS[tok.value];
         if (!spec) return null;
+        if (++depth > MAX_MATH_DEPTH) {
+          depth--;
+          return null;
+        }
         consume();
         const args = [];
         if (peek()?.type !== ")") {
           while (true) {
             const arg = parseExpr();
-            if (!arg) return null;
+            if (!arg) {
+              depth--;
+              return null;
+            }
             args.push(arg.value);
             if (peek()?.type === ",") {
               consume();
@@ -244,6 +290,7 @@ export function evaluateMath(rawInput = "") {
             break;
           }
         }
+        depth--;
         if (peek()?.type !== ")") return null;
         consume();
         if (args.length < spec.minArgs || args.length > spec.maxArgs) return null;
@@ -350,17 +397,17 @@ function hslToRgb(h, s, l) {
 
 export function evaluateColor(rawInput = "") {
   const trimmed = String(rawInput).trim();
-  if (!trimmed) return [];
+  if (!trimmed || trimmed.length > 128) return [];
 
   let r, g, b;
   let a = 1;
 
   const hexMatch = trimmed.match(/^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i);
   const rgbMatch = trimmed.match(
-    /^rgba?\(\s*(\d{1,3})\s*[,\s]\s*(\d{1,3})\s*[,\s]\s*(\d{1,3})(?:\s*[,/]\s*(\d*\.?\d+%?))?\s*\)$/i
+    /^rgba?\(\s*(\d{1,3})(?:\s*,\s*|\s+)(\d{1,3})(?:\s*,\s*|\s+)(\d{1,3})(?:\s*[,/]\s*(\d*\.?\d+%?))?\s*\)$/i
   );
   const hslMatch = trimmed.match(
-    /^hsla?\(\s*(-?\d+(?:\.\d+)?)(?:deg)?\s*[,\s]\s*(\d+(?:\.\d+)?)%\s*[,\s]\s*(\d+(?:\.\d+)?)%(?:\s*[,/]\s*(\d*\.?\d+%?))?\s*\)$/i
+    /^hsla?\(\s*(-?\d+(?:\.\d+)?)(?:deg)?(?:\s*,\s*|\s+)(\d+(?:\.\d+)?)%(?:\s*,\s*|\s+)(\d+(?:\.\d+)?)%(?:\s*[,/]\s*(\d*\.?\d+%?))?\s*\)$/i
   );
 
   if (hexMatch) {
@@ -568,6 +615,14 @@ const CURRENCY_ALIASES = {
   nzd: "NZD",
 };
 
+const KNOWN_CURRENCY_CODES = new Set([
+  ...Object.values(CURRENCY_ALIASES),
+  "AED", "ARS", "BDT", "BGN", "BHD", "BRL", "CLP", "COP", "CZK", "DKK",
+  "EGP", "HUF", "ILS", "IQD", "ISK", "JOD", "KES", "KWD", "KZT", "LKR",
+  "MAD", "MXN", "NGN", "NOK", "NPR", "OMR", "PEN", "PKR", "PLN", "QAR",
+  "RON", "RSD", "RUB", "SAR", "SEK", "TRY", "UAH", "UZS", "ZAR",
+]);
+
 const CONVERSION_RE =
   /^(\d+(?:\.\d+)?)?\s*([a-zA-Z°$€£¥]+)\s+(?:to|in|ke|=)\s+([a-zA-Z°$€£¥]+)$/i;
 
@@ -583,9 +638,10 @@ function resolveCurrencyCode(token, currencyRates = null) {
   if (isKnownOfflineUnit(lower)) return null;
   if (/^[a-z]{3}$/i.test(token)) {
     const upper = token.toUpperCase();
-    if (!currencyRates || Object.prototype.hasOwnProperty.call(currencyRates, upper)) {
-      return upper;
+    if (currencyRates) {
+      return Object.prototype.hasOwnProperty.call(currencyRates, upper) ? upper : null;
     }
+    return KNOWN_CURRENCY_CODES.has(upper) ? upper : null;
   }
   return null;
 }
@@ -678,9 +734,11 @@ export function evaluateConversion(rawInput = "", currencyRates = null) {
       toCode &&
       fromCode !== toCode &&
       Number.isFinite(currencyRates[fromCode]) &&
+      currencyRates[fromCode] > 0 &&
       Number.isFinite(currencyRates[toCode])
     ) {
       const converted = amount * (currencyRates[toCode] / currencyRates[fromCode]);
+      if (!Number.isFinite(converted)) return null;
       const decimals = ["IDR", "JPY", "KRW", "VND"].includes(toCode) && converted >= 100 ? 0 : 2;
       const copyValue = formatCleanNumber(converted, decimals);
       const formatted = Number(copyValue).toLocaleString("en-US", {
@@ -703,6 +761,15 @@ export function evaluateConversion(rawInput = "", currencyRates = null) {
 }
 
 // ---------- Dev Micro-Tools ----------
+
+function safeEncodeURIComponent(value) {
+  const str = String(value);
+  try {
+    return encodeURIComponent(typeof str.toWellFormed === "function" ? str.toWellFormed() : str);
+  } catch {
+    return null;
+  }
+}
 
 export function utf8ToBase64(str = "") {
   const bytes = new TextEncoder().encode(String(str));
@@ -809,7 +876,19 @@ export function evaluateCommandPalette(rawInput = "", context = {}) {
 
   const urlEnc = cmdText.match(/^url\s+(.+)$/i);
   if (urlEnc) {
-    const out = encodeURIComponent(urlEnc[1]);
+    const out = safeEncodeURIComponent(urlEnc[1]);
+    if (out === null) {
+      return [
+        {
+          type: "command-hint",
+          icon: "link",
+          fillText: `>url ${urlEnc[1]}`,
+          title: "Teks tidak valid untuk URL encoding",
+          displayUrl: "Hapus karakter Unicode yang tidak lengkap",
+          badge: "URL",
+        },
+      ];
+    }
     return [
       {
         type: "tool",
@@ -1236,13 +1315,29 @@ export function normalizeBangTemplate(rawTemplate = "") {
   if (!trimmed || /\s/.test(trimmed)) return null;
 
   let candidate = trimmed;
-  if (/^[a-z][a-z0-9+.-]*:/i.test(candidate)) {
-    if (!/^https?:\/\//i.test(candidate)) return null;
+  if (/^https?:\/\//i.test(candidate)) {
+    // Already http/https
+  } else if (/^[a-z][a-z0-9+.-]*:\/\//i.test(candidate)) {
+    return null;
+  } else if (/^(?:localhost|\d{1,3}(?:\.\d{1,3}){3})(?::\d{1,5})?(?:[/?#]|$)/i.test(candidate)) {
+    candidate = `http://${candidate}`;
+  } else if (/^[a-z0-9-]+(?:\.[a-z0-9-]+)+:\d{1,5}(?:[/?#]|$)/i.test(candidate)) {
+    candidate = `https://${candidate}`;
+  } else if (/^[a-z][a-z0-9+.-]*:/i.test(candidate)) {
+    return null;
   } else {
     candidate = `https://${candidate}`;
   }
 
-  const finalTpl = candidate.includes("%s") ? candidate : `${candidate}%s`;
+  let finalTpl;
+  if (candidate.includes("%s")) {
+    finalTpl = candidate;
+  } else if (/^https?:\/\/[^/?#]+$/i.test(candidate)) {
+    finalTpl = `${candidate}/%s`;
+  } else {
+    finalTpl = `${candidate}%s`;
+  }
+
   try {
     const parsed = new URL(finalTpl.replace(/%s/g, "q"));
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
@@ -1271,7 +1366,7 @@ export function mergeBangs(customBangs = []) {
         .trim()
         .toLowerCase();
       const finalTpl = normalizeBangTemplate(cb?.urlTemplate);
-      if (!trig || !finalTpl) continue;
+      if (!trig || !/^[a-z0-9_-]+$/i.test(trig) || !finalTpl) continue;
       byTrigger.set(trig, {
         trigger: trig,
         name: String(cb.name || trig.toUpperCase()).trim(),
@@ -1295,7 +1390,21 @@ export function evaluateBang(rawInput = "", customBangs = []) {
     const term = fullMatch[2].trim();
     const bang = bangs.find((b) => b.trigger === trig);
     if (bang && term) {
-      const targetUrl = bang.urlTemplate.replace(/%s/g, encodeURIComponent(term));
+      const encoded = safeEncodeURIComponent(term);
+      if (encoded === null) {
+        return [
+          {
+            type: "bang-hint",
+            icon: bang.icon || "",
+            iconUrl: bang.iconUrl || extractOriginUrl(bang.urlTemplate),
+            fillText: `!${bang.trigger} `,
+            title: `!${bang.trigger} — Kata kunci tidak valid`,
+            displayUrl: "Hapus karakter Unicode yang tidak lengkap",
+            badge: "Bang",
+          },
+        ];
+      }
+      const targetUrl = bang.urlTemplate.replace(/%s/g, encoded);
       return [
         {
           type: "bang",

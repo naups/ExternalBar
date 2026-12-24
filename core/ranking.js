@@ -25,43 +25,54 @@ const SEARCH_HOSTS = [
 const INTERNAL_NEW_TAB_RE =
   /^(chrome|brave|edge|vivaldi|about):\/\/(newtab|blank|startpage)/i;
 
-const MAX_URL_CACHE = 4000;
+const MAX_URL_CACHE = 12000;
+const MAX_URL_CACHE_KEY_LEN = 2048;
+const URL_CACHE_EVICT_COUNT = Math.ceil(MAX_URL_CACHE * 0.2);
 const urlMetaCache = new Map();
+
+function storeUrlMeta(key, meta) {
+  if (key.length > MAX_URL_CACHE_KEY_LEN) return meta;
+  if (urlMetaCache.size >= MAX_URL_CACHE) {
+    let removed = 0;
+    for (const k of urlMetaCache.keys()) {
+      urlMetaCache.delete(k);
+      if (++removed >= URL_CACHE_EVICT_COUNT) break;
+    }
+  }
+  urlMetaCache.set(key, meta);
+  return meta;
+}
 
 function getUrlMeta(urlStr = "") {
   const key = String(urlStr);
   const cached = urlMetaCache.get(key);
-  if (cached) return cached;
-
-  if (urlMetaCache.size >= MAX_URL_CACHE) {
-    urlMetaCache.clear();
+  if (cached) {
+    urlMetaCache.delete(key);
+    urlMetaCache.set(key, cached);
+    return cached;
   }
 
   if (!key || INTERNAL_NEW_TAB_RE.test(key) || key === "about:blank" || key.startsWith("chrome-extension://")) {
-    const meta = {
+    return storeUrlMeta(key, {
       valid: false,
       host: "",
       canonical: key.trim().toLowerCase(),
       displayUrl: key,
       isSerp: true,
-    };
-    urlMetaCache.set(key, meta);
-    return meta;
+    });
   }
 
   let parsed;
   try {
     parsed = new URL(key);
   } catch {
-    const meta = {
+    return storeUrlMeta(key, {
       valid: false,
       host: "",
       canonical: key.trim().toLowerCase(),
       displayUrl: key,
       isSerp: true,
-    };
-    urlMetaCache.set(key, meta);
-    return meta;
+    });
   }
 
   const rawHost = parsed.hostname.toLowerCase();
@@ -94,9 +105,7 @@ function getUrlMeta(urlStr = "") {
   const fullDisplay = `${displayHost}${port}${displayPath}${parsed.search}${parsed.hash}`;
   const displayUrl = fullDisplay.length > 76 ? fullDisplay.slice(0, 75) + "…" : fullDisplay;
 
-  const meta = { valid: true, host, canonical, displayUrl, isSerp };
-  urlMetaCache.set(key, meta);
-  return meta;
+  return storeUrlMeta(key, { valid: true, host, canonical, displayUrl, isSerp });
 }
 
 export function parseQuery(rawInput = "") {
@@ -160,6 +169,7 @@ export function brokenTitleMultiplier(title = "", url = "") {
   const t = String(title).trim();
   if (!t) return 0.25;
   if (t === url || /^https?:\/\//i.test(t)) return 0.3;
+  if (!/undefined/i.test(t)) return 1.0;
 
   // Catch unhydrated SPA titles like "undefined Chapter undefined - Example Reader"
   const undefinedCount = (t.match(/\bundefined\b/gi) || []).length;
@@ -216,10 +226,16 @@ export function scoreTokenMatch(candidate, tokens, fullQueryLower, tokenMatchers
   const matchers = tokenMatchers || buildTokenMatchers(tokens);
   const titleLower = (candidate.title || "").toLowerCase();
   const bookmarkTitleLower = (candidate.bookmarkTitle || "").toLowerCase();
-  const displayUrlLower = (candidate.displayUrl || "").toLowerCase();
-  const fullUrlLower = (candidate.url || "").toLowerCase();
   const hostLower = (candidate.host || "").toLowerCase();
-  const hostLabels = hostLower.split(".");
+  let displayUrlLower = null;
+  let fullUrlLower = null;
+  let hostLabels = null;
+  const getDisplayUrlLower = () =>
+    displayUrlLower ?? (displayUrlLower = (candidate.displayUrl || "").toLowerCase());
+  const getFullUrlLower = () =>
+    fullUrlLower ?? (fullUrlLower = (candidate.url || "").toLowerCase());
+  const getHostLabels = () =>
+    hostLabels ?? (hostLabels = hostLower.split("."));
 
   let score = 0;
   let allMatchedInTitleOrHost = true;
@@ -229,17 +245,20 @@ export function scoreTokenMatch(candidate, tokens, fullQueryLower, tokenMatchers
     const inTitle = titleLower.includes(token);
     const inBmTitle = bookmarkTitleLower.includes(token);
     const inHost = hostLower.includes(urlToken);
-    const inUrl =
-      displayUrlLower.includes(token) ||
-      fullUrlLower.includes(token) ||
-      (Boolean(stripped) && displayUrlLower.includes(stripped));
 
-    if (!inTitle && !inBmTitle && !inUrl) {
-      return null;
+    if (!inTitle && !inBmTitle && !inHost) {
+      const dispLower = getDisplayUrlLower();
+      const inUrl =
+        dispLower.includes(token) ||
+        getFullUrlLower().includes(token) ||
+        (Boolean(stripped) && dispLower.includes(stripped));
+      if (!inUrl) {
+        return null;
+      }
     }
 
     let tokenScore = 0;
-    if (hostLabels.some((lbl) => lbl.startsWith(urlToken))) {
+    if (inHost && getHostLabels().some((lbl) => lbl.startsWith(urlToken))) {
       tokenScore = Math.max(tokenScore, 2.2);
     } else if (inHost) {
       tokenScore = Math.max(tokenScore, 1.3);
@@ -257,19 +276,22 @@ export function scoreTokenMatch(candidate, tokens, fullQueryLower, tokenMatchers
       tokenScore = Math.max(tokenScore, 1.0);
     }
 
-    if (tokenScore === 0 && inUrl) {
+    if (tokenScore === 0) {
       allMatchedInTitleOrHost = false;
+      const dispLower = getDisplayUrlLower();
       // Path/UUID substring match gets much smaller weight so real title matches win
-      const urlRe = stripped && displayUrlLower.includes(stripped) ? strippedBoundaryRe : boundaryRe;
-      tokenScore = urlRe.test(displayUrlLower) || boundaryRe.test(fullUrlLower) ? 0.65 : 0.3;
+      const urlRe = stripped && dispLower.includes(stripped) ? strippedBoundaryRe : boundaryRe;
+      tokenScore = urlRe.test(dispLower) || boundaryRe.test(getFullUrlLower()) ? 0.65 : 0.3;
     }
 
     score += tokenScore;
   }
 
-  const hostStarts = hostLabels.some(
-    (lbl) => lbl.length >= 2 && lbl.startsWith(fullQueryLower) && !/^\d+$/.test(lbl)
-  );
+  const hostStarts =
+    hostLower.length > 0 &&
+    getHostLabels().some(
+      (lbl) => lbl.length >= 2 && lbl.startsWith(fullQueryLower) && !/^\d+$/.test(lbl)
+    );
   const titleStarts =
     titleLower.startsWith(fullQueryLower) || bookmarkTitleLower.startsWith(fullQueryLower);
   const exactPhraseInTitle =
@@ -288,6 +310,12 @@ export function scoreTokenMatch(candidate, tokens, fullQueryLower, tokenMatchers
   return { matchScore: score / tokens.length + (score - score / tokens.length) * 0.35, strongSiteMatch };
 }
 
+function addEntryUrl(entry, rawUrl) {
+  if (rawUrl && !entry.urls.includes(rawUrl)) {
+    entry.urls.push(rawUrl);
+  }
+}
+
 export function mergeSources({
   bookmarks = [],
   tabs = [],
@@ -297,13 +325,14 @@ export function mergeSources({
 }) {
   const byKey = new Map();
 
-  const ensureEntry = (rawUrl) => {
-    const meta = getUrlMeta(rawUrl);
+  const ensureEntry = (rawUrl, meta = getUrlMeta(rawUrl)) => {
     const key = meta.canonical;
-    if (!byKey.has(key)) {
-      byKey.set(key, {
+    let entry = byKey.get(key);
+    if (!entry) {
+      entry = {
         key,
         url: rawUrl,
+        urls: [rawUrl],
         displayUrl: meta.displayUrl,
         host: meta.host,
         title: "",
@@ -317,17 +346,22 @@ export function mergeSources({
         visitCount: 0,
         typedCount: 0,
         lastVisitTime: 0,
-      });
+      };
+      byKey.set(key, entry);
+    } else {
+      addEntryUrl(entry, rawUrl);
     }
-    return byKey.get(key);
+    return entry;
   };
 
   for (const bm of bookmarks) {
     if (!bm?.url || /^javascript:/i.test(bm.url)) continue;
-    const entry = ensureEntry(bm.url);
+    const meta = getUrlMeta(bm.url);
+    const entry = ensureEntry(bm.url, meta);
     entry.isBookmark = true;
     entry.url = bm.url;
-    entry.displayUrl = formatDisplayUrl(bm.url);
+    entry.displayUrl = meta.displayUrl;
+    entry.host = meta.host;
     if (bm.title && !entry.bookmarkTitle) {
       entry.bookmarkTitle = bm.title;
     }
@@ -341,7 +375,8 @@ export function mergeSources({
     if (INTERNAL_NEW_TAB_RE.test(tab.url) || tab.url.startsWith("chrome-extension://")) {
       continue;
     }
-    const entry = ensureEntry(tab.url);
+    const meta = getUrlMeta(tab.url);
+    const entry = ensureEntry(tab.url, meta);
     if (!entry.isTab) {
       entry.isTab = true;
       entry.tabId = tab.id;
@@ -357,10 +392,12 @@ export function mergeSources({
     if (INTERNAL_NEW_TAB_RE.test(ct.url) || ct.url.startsWith("chrome-extension://")) {
       continue;
     }
-    const existing = byKey.get(canonicalizeUrl(ct.url));
+    const meta = getUrlMeta(ct.url);
+    const existing = byKey.get(meta.canonical);
     if (existing?.isTab) continue;
 
-    const entry = existing || ensureEntry(ct.url);
+    const entry = existing || ensureEntry(ct.url, meta);
+    if (existing) addEntryUrl(entry, ct.url);
     if (!entry.isClosedTab) {
       entry.isClosedTab = true;
       entry.sessionId = ct.sessionId || null;
@@ -373,21 +410,26 @@ export function mergeSources({
 
   for (const h of history) {
     if (!h?.url) continue;
-    const key = canonicalizeUrl(h.url);
-    const existing = byKey.get(key);
-    if (!existing?.isBookmark && !existing?.isTab && isSearchEngineResultUrl(h.url)) {
+    const meta = getUrlMeta(h.url);
+    const existing = byKey.get(meta.canonical);
+    if (!existing?.isBookmark && !existing?.isTab && meta.isSerp) {
       continue;
     }
-    const entry = existing || ensureEntry(h.url);
+    const entry = existing || ensureEntry(h.url, meta);
+    if (existing) addEntryUrl(entry, h.url);
     entry.visitCount = Math.max(entry.visitCount, Number(h.visitCount) || 0);
     entry.typedCount = Math.max(entry.typedCount, Number(h.typedCount) || 0);
     entry.lastVisitTime = Math.max(entry.lastVisitTime, Number(h.lastVisitTime) || 0);
 
     if (h.title) {
-      const currentQuality = brokenTitleMultiplier(entry.title, entry.url);
-      const incomingQuality = brokenTitleMultiplier(h.title, h.url);
-      if (!entry.title || incomingQuality > currentQuality) {
+      if (!entry.title) {
         entry.title = h.title;
+      } else {
+        const currentQuality = brokenTitleMultiplier(entry.title, entry.url);
+        const incomingQuality = brokenTitleMultiplier(h.title, h.url);
+        if (incomingQuality > currentQuality) {
+          entry.title = h.title;
+        }
       }
     }
   }
@@ -405,6 +447,19 @@ export function mergeSources({
   }
 
   return Array.from(byKey.values());
+}
+
+const TOP_K_THRESHOLD = 32;
+
+function insertTopK(top, item, k) {
+  if (k <= 0) return;
+  if (top.length >= k && item.score <= top[top.length - 1].score) return;
+  let idx = top.length;
+  while (idx > 0 && item.score > top[idx - 1].score) {
+    idx--;
+  }
+  top.splice(idx, 0, item);
+  if (top.length > k) top.pop();
 }
 
 export function rankCandidates({
@@ -425,14 +480,14 @@ export function rankCandidates({
 
   // Zero-query state: clean Zen Browser style (Open Tabs + Bookmarks + Top Frecent Sites)
   if (tokens.length === 0 && mode !== "search") {
-    const filtered = merged.filter((c) => {
-      if (mode === "bookmarks") return c.isBookmark;
-      if (mode === "tabs") return c.isTab;
-      if (mode === "history") return c.visitCount > 0;
-      return true;
-    });
+    const useTopK = limit <= TOP_K_THRESHOLD;
+    const scored = [];
 
-    const scored = filtered.map((c) => {
+    for (const c of merged) {
+      if (mode === "bookmarks" && !c.isBookmark) continue;
+      if (mode === "tabs" && !c.isTab) continue;
+      if (mode === "history" && c.visitCount <= 0) continue;
+
       const frecency = computeFrecency(c, now);
       const baseFrecency = c.isBookmark ? Math.max(frecency, 320) : frecency;
       const tabBoost = c.isTab ? 520 : 0;
@@ -440,7 +495,7 @@ export function rankCandidates({
       const bmBoost = c.isBookmark ? 380 : 0;
       const titleMult = c.isBookmark ? 1.0 : brokenTitleMultiplier(c.title, c.url);
       const totalScore = (baseFrecency + tabBoost + closedBoost + bmBoost) * titleMult;
-      return {
+      const item = {
         type: c.isTab
           ? "tab"
           : c.isClosedTab
@@ -451,10 +506,15 @@ export function rankCandidates({
         ...c,
         score: totalScore,
       };
-    });
+      if (useTopK) insertTopK(scored, item, limit);
+      else scored.push(item);
+    }
 
-    scored.sort((a, b) => b.score - a.score);
-    return { parsed, items: scored.slice(0, limit) };
+    if (!useTopK) {
+      scored.sort((a, b) => b.score - a.score);
+      return { parsed, items: scored.slice(0, limit) };
+    }
+    return { parsed, items: scored };
   }
 
   if (mode === "search") {
@@ -468,14 +528,20 @@ export function rankCandidates({
     if (!tokens.length) {
       return { parsed, items: [searchItem] };
     }
-    const historyAlso = rankLocalMatches(merged, "all", tokens, fullQueryLower, now).slice(
-      0,
+    const historyAlso = rankLocalMatches(
+      merged,
+      "all",
+      tokens,
+      fullQueryLower,
+      now,
       Math.max(0, limit - 1)
     );
     return { parsed, items: [searchItem, ...historyAlso] };
   }
 
-  const localRanked = rankLocalMatches(merged, mode, tokens, fullQueryLower, now);
+  const directUrl = mode === "all" && isLikelyUrl(query);
+  const localLimit = directUrl ? limit + 1 : limit;
+  const localRanked = rankLocalMatches(merged, mode, tokens, fullQueryLower, now, localLimit);
 
   // Explicit filtered modes (*, %, ^): return strictly those local matches
   if (mode !== "all") {
@@ -483,15 +549,16 @@ export function rankCandidates({
   }
 
   const results = [];
-  const directUrl = isLikelyUrl(query);
+  let targetMeta = null;
 
   if (directUrl) {
     const targetUrl = normalizeInputUrl(query);
+    targetMeta = getUrlMeta(targetUrl);
     results.push({
       type: "url",
       url: targetUrl,
       title: query,
-      displayUrl: formatDisplayUrl(targetUrl),
+      displayUrl: targetMeta.displayUrl,
       score: Infinity,
     });
   }
@@ -510,8 +577,10 @@ export function rankCandidates({
     (best.isBookmark || best.isTab || best.strongSiteMatch);
 
   if (directUrl) {
+    const targetKey = targetMeta.canonical;
     for (const item of localRanked) {
-      if (canonicalizeUrl(item.url) !== canonicalizeUrl(results[0].url)) {
+      const itemKey = item.key || canonicalizeUrl(item.url);
+      if (itemKey !== targetKey) {
         results.push(item);
       }
     }
@@ -527,7 +596,8 @@ export function rankCandidates({
   return { parsed, items: results.slice(0, limit) };
 }
 
-function rankLocalMatches(merged, mode, tokens, fullQueryLower, now) {
+function rankLocalMatches(merged, mode, tokens, fullQueryLower, now, limit = Infinity) {
+  const useTopK = limit <= TOP_K_THRESHOLD;
   const scored = [];
   const tokenMatchers = buildTokenMatchers(tokens);
 
@@ -549,7 +619,7 @@ function rankLocalMatches(merged, mode, tokens, fullQueryLower, now) {
     const totalScore =
       (match.matchScore * effectiveFrecency + bmBonus + tabBonus + closedBonus) * titleMult;
 
-    scored.push({
+    const item = {
       type: c.isTab
         ? "tab"
         : c.isClosedTab
@@ -560,10 +630,15 @@ function rankLocalMatches(merged, mode, tokens, fullQueryLower, now) {
       ...c,
       strongSiteMatch: match.strongSiteMatch,
       score: totalScore,
-    });
+    };
+    if (useTopK) insertTopK(scored, item, limit);
+    else scored.push(item);
   }
 
-  scored.sort((a, b) => b.score - a.score);
+  if (!useTopK) {
+    scored.sort((a, b) => b.score - a.score);
+    return scored.slice(0, limit);
+  }
   return scored;
 }
 
