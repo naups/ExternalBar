@@ -10,30 +10,30 @@
   let barInstance = null;
   let cssPromise = null;
   let previousFocusedElement = null;
-  let focusGuardActive = false;
+  let openGen = 0;
+  let focusGuardDepth = 0;
   let reclaimingFocus = false;
 
   function getCssText() {
     if (!cssPromise) {
-      cssPromise = fetch(chrome.runtime.getURL("ui/bar.css")).then((r) => r.text());
+      cssPromise = fetch(chrome.runtime.getURL("ui/bar.css"))
+        .then((r) => {
+          if (!r.ok) {
+            throw new Error(`Failed to load ui/bar.css: ${r.status}`);
+          }
+          return r.text();
+        })
+        .catch((err) => {
+          cssPromise = null;
+          throw err;
+        });
     }
     return cssPromise;
   }
 
-  if (document.readyState === "loading") {
-    window.addEventListener(
-      "DOMContentLoaded",
-      () => {
-        void getCssText();
-      },
-      { once: true }
-    );
-  } else {
-    void getCssText();
-  }
-
   function closeOverlay({ restoreFocus = true } = {}) {
-    focusGuardActive = false;
+    ++openGen;
+    focusGuardDepth = 0;
     barInstance?.hide();
     if (
       restoreFocus &&
@@ -56,7 +56,15 @@
   }
 
   async function ensureMounted() {
-    if (barInstance) return barInstance;
+    if (document.documentElement?.namespaceURI !== "http://www.w3.org/1999/xhtml") {
+      return null;
+    }
+    if (barInstance) {
+      if (hostEl && !hostEl.isConnected) {
+        (document.documentElement || document.body).appendChild(hostEl);
+      }
+      return barInstance;
+    }
 
     const cssText = await getCssText();
 
@@ -86,9 +94,11 @@
   }
 
   async function showOverlay({ disposition = "NEW_TAB", prefillCurrentUrl = false } = {}) {
-    focusGuardActive = true;
+    const gen = ++openGen;
+    const bar = await ensureMounted();
+    if (!bar || gen !== openGen) return false;
+    focusGuardDepth++;
     try {
-      const bar = await ensureMounted();
       if (!bar.isVisible()) {
         previousFocusedElement = document.activeElement;
       }
@@ -99,8 +109,9 @@
         initialValue,
         selectInitial: prefillCurrentUrl,
       });
+      return true;
     } finally {
-      focusGuardActive = false;
+      focusGuardDepth = Math.max(0, focusGuardDepth - 1);
     }
   }
 
@@ -112,10 +123,15 @@
     window.addEventListener(
       evtName,
       (e) => {
-        if (!focusGuardActive && !barInstance?.isVisible()) return;
+        if (focusGuardDepth === 0 && !barInstance?.isVisible()) return;
         const inHost = Boolean(hostEl && e.composedPath().includes(hostEl));
         e.stopImmediatePropagation();
-        if ((evtName === "focus" || evtName === "focusin") && !inHost && barInstance?.isVisible()) {
+        if (
+          (evtName === "focus" || evtName === "focusin") &&
+          !inHost &&
+          barInstance?.isVisible()
+        ) {
+          if (e.target === window && shadow?.contains(shadow.activeElement)) return;
           reclaimFocus();
         }
       },
@@ -135,11 +151,12 @@
         if (barInstance?.isVisible()) {
           closeOverlay({ restoreFocus: true });
         } else {
-          showOverlay({ disposition: "CURRENT_TAB", prefillCurrentUrl: true });
+          showOverlay({ disposition: "CURRENT_TAB", prefillCurrentUrl: true }).catch(() => {});
         }
         return;
       }
 
+      if (e.isComposing || e.keyCode === 229) return;
       if (!barInstance?.isVisible()) return;
       const inHost = Boolean(hostEl && e.composedPath().includes(hostEl));
       if (inHost) {
@@ -197,7 +214,9 @@
       showOverlay({
         disposition: msg.disposition || "NEW_TAB",
         prefillCurrentUrl,
-      }).then(() => sendResponse({ ok: true }));
+      })
+        .then((ok) => sendResponse({ ok: Boolean(ok) }))
+        .catch(() => sendResponse({ ok: false }));
       return true;
     }
     return false;

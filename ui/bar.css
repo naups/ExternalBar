@@ -73,7 +73,7 @@
   align-items: flex-start;
   justify-content: center;
   padding: clamp(20px, 12vh, 128px) 16px 24px;
-  overflow-y: auto;
+  overflow: hidden;
   transition: opacity 110ms ease-out;
 }
 
@@ -93,8 +93,16 @@ dialog.eb-backdrop::backdrop {
 
 .eb-backdrop.is-blurred {
   background: rgba(15, 17, 23, 0.28);
-  backdrop-filter: blur(18px) saturate(1.08);
-  -webkit-backdrop-filter: blur(18px) saturate(1.08);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .eb-backdrop.is-blurred {
+    background: rgba(15, 17, 23, 0.72);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
 }
 
 .eb-backdrop.is-clear {
@@ -244,7 +252,6 @@ dialog.eb-backdrop::backdrop {
   border-radius: 9px;
   cursor: pointer;
   user-select: none;
-  transition: background 60ms ease;
 }
 
 .eb-item:hover {
@@ -606,4 +613,15 @@ dialog.eb-backdrop::backdrop {
 .eb-toast {
   color: var(--eb-star);
   font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .eb-backdrop,
+  .eb-gear-btn {
+    transition: none;
+  }
+
+  .eb-modal {
+    animation: none;
+  }
 }

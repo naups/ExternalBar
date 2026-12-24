@@ -21,12 +21,27 @@ import {
   assert.equal(evaluateMath("200 - 15%")?.copyValue, "170");
   assert.equal(evaluateMath("20% of 500")?.copyValue, "100");
   assert.equal(evaluateMath("10 % 3")?.copyValue, "1");
+  assert.equal(evaluateMath("10 % -3")?.copyValue, "1");
+  assert.equal(evaluateMath("10 % +3")?.copyValue, "1");
+  assert.equal(evaluateMath("10%-3")?.copyValue, "-2.9");
+  assert.equal(evaluateMath("100 + 10% - 5")?.copyValue, "105");
+  assert.equal(evaluateMath("100 + 10% - 5%")?.copyValue, "104.5");
+  assert.equal(evaluateMath("50% - 20%")?.copyValue, "0.4");
+  assert.equal(evaluateMath("20% + 5")?.copyValue, "5.2");
+  assert.equal(evaluateMath("10% + 50%")?.copyValue, "0.15");
+  assert.equal(evaluateMath("10% - 5")?.copyValue, "-4.9");
+  assert.equal(evaluateMath("(10%)+5")?.copyValue, "5.1");
   assert.equal(evaluateMath("10 mod 3")?.copyValue, "1");
   assert.equal(evaluateMath("sqrt(144) + pow(2, 3)")?.copyValue, "20");
   assert.equal(evaluateMath("round(pi, 0)") ?? null, null); // round takes 1 arg
   assert.equal(evaluateMath("round(pi)")?.copyValue, "3");
   assert.equal(evaluateMath("log10(100)")?.copyValue, "2");
   assert.equal(evaluateMath("2+2")?.keepOpenAndReplace, true);
+
+  // Depth & length caps must return null instead of throwing RangeError
+  assert.equal(evaluateMath(`${"(".repeat(2000)}1${")".repeat(2000)}`), null);
+  assert.equal(evaluateMath(`${"2^".repeat(15000)}1`), null);
+  assert.equal(evaluateMath(`${"(".repeat(80)}1${")".repeat(80)}`), null);
 
   // Negative cases: must NEVER hijack normal numbers, dates, IPs, or text queries
   assert.equal(evaluateMath("42"), null);
@@ -58,6 +73,16 @@ import {
 
   assert.deepEqual(evaluateColor("facade"), []);
   assert.deepEqual(evaluateColor("coffee"), []);
+
+  // ReDoS regression guard for rgb()/hsl()
+  const redosRgb = `rgb(1${" ".repeat(1000)}2, 3)`;
+  const redosHsl = `hsl(1${" ".repeat(1000)}2%, 3%)`;
+  const t0 = performance.now();
+  assert.deepEqual(evaluateColor(redosRgb), []);
+  assert.deepEqual(evaluateColor(redosHsl), []);
+  assert.ok(performance.now() - t0 < 50, "evaluateColor must not suffer ReDoS backtracking");
+  assert.equal(evaluateColor("rgb(212 180 106)")[0]?.copyValue, "#D4B46A");
+  assert.equal(evaluateColor("rgb(212, 180, 106 / 0.5)")[0]?.copyValue, "#D4B46A80");
 }
 
 // 3. Unit & Currency Converter
@@ -74,6 +99,10 @@ import {
   assert.deepEqual(parseCurrencyQuery("0.24 usd to yuan"), { amount: 0.24, from: "USD", to: "CNY" });
   assert.equal(evaluateConversion("usd to idr", mockRates)?.copyValue, "16000");
   assert.equal(evaluateConversion("0.24 usd to yuan", mockRates)?.copyValue, "1.73");
+  assert.equal(parseCurrencyQuery("how to fix"), null);
+  assert.equal(parseCurrencyQuery("png to jpg"), null);
+  assert.equal(parseCurrencyQuery("the to and"), null);
+  assert.equal(evaluateConversion("usd to idr", { USD: 0, IDR: 16000 }), null);
 }
 
 // 4. Custom Search Bangs (!)
@@ -106,10 +135,26 @@ import {
 
   // v1.3 regression: URL scheme normalization & safety validation for custom bangs
   assert.equal(normalizeBangTemplate("example.org/search?q=%s"), "https://example.org/search?q=%s");
+  assert.equal(normalizeBangTemplate("localhost:3000/search?q=%s"), "http://localhost:3000/search?q=%s");
+  assert.equal(normalizeBangTemplate("example.com:8080/search?q=%s"), "https://example.com:8080/search?q=%s");
+  assert.equal(normalizeBangTemplate("https://google.com"), "https://google.com/%s");
   assert.equal(normalizeBangTemplate("https://docs.rs/releases/search?query="), "https://docs.rs/releases/search?query=%s");
   assert.equal(normalizeBangTemplate("javascript:alert(%s)"), null);
   assert.equal(normalizeBangTemplate("data:text/html,%s"), null);
+  assert.equal(normalizeBangTemplate("ftp://example.com/%s"), null);
   assert.equal(normalizeBangTemplate("not a url"), null);
+
+  // Invalid bang triggers (spaces/dots) must be rejected by mergeBangs
+  const badTriggers = evaluateBang("!", [
+    { trigger: "foo bar", name: "Bad Space", urlTemplate: "https://example.org/?q=%s" },
+    { trigger: "a.b", name: "Bad Dot", urlTemplate: "https://example.org/?q=%s" },
+  ]);
+  assert.equal(badTriggers.some((b) => b.title.includes("foo bar") || b.title.includes("a.b")), false);
+
+  // Lone surrogate must never throw URIError
+  assert.doesNotThrow(() => evaluateBang("!g \uD800"));
+  const badBangRes = evaluateBang("!g \uD800");
+  assert.ok(Array.isArray(badBangRes));
 
   const sanitizedCustom = evaluateBang("!safe test", [
     { trigger: "safe", name: "Safe", urlTemplate: "example.org/s?q=%s" },
@@ -139,6 +184,8 @@ import {
   assert.equal(urlEnc[0].copyValue, "a%20b%26c");
   const urlDec = evaluateCommandPalette(`>urld ${urlEnc[0].copyValue}`);
   assert.equal(urlDec[0].copyValue, "a b&c");
+  assert.doesNotThrow(() => evaluateCommandPalette(">url \uD800"));
+  assert.ok(Array.isArray(evaluateCommandPalette(">url \uD800")));
 
   const uuidRes = evaluateCommandPalette(">uuid");
   assert.match(
@@ -174,4 +221,4 @@ import {
   assert.ok(newTabCmds.some((c) => c.id === "mute"));
 }
 
-console.log("ALL ExternalBar v1.3.1 tools tests PASSED!");
+console.log("ALL ExternalBar v1.3.2 tools tests PASSED!");
